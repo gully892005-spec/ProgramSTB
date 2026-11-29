@@ -15,9 +15,9 @@ Site: programstb.com (GitHub Pages, ramura `main`). Totul se scrie în română,
 2. Se deschide un pull request spre `main`, cu descriere în română. Autorul apasă singur „Merge”.
 3. După Merge, site-ul și worker-ul se actualizează singure.
 4. La fiecare schimbare în aplicație:
-   - crește `APP_VERSION` în `index.html` (ex. 15.10 → 15.11), cu o notă scurtă `[15.11] …` la începutul comentariului de pe aceeași linie;
+   - crește `APP_VERSION` în `index.html` (ex. 16.0 → 16.1), cu o notă scurtă `[16.1] …` la începutul comentariului de pe aceeași linie;
    - crește `CACHE_NAME` în `sw.js` (ex. `stb-2026-v228` → `v229`), ca telefoanele să ia versiunea nouă;
-   - comentariile din cod noi se marchează cu `// [15.11]`.
+   - comentariile din cod noi se marchează cu `// [16.1]`.
 5. Verificare înainte de commit: `node --check cloudflare-worker/src/index.js` și verificarea sintaxei scripturilor din `index.html`; pornirea paginii în Chromium (Playwright) fără erori.
 6. **Fără „lookbehind” în expresiile regulate** (`(?<=…)`, `(?<!…)`) în `index.html`: iPhone-urile cu iOS sub 16.4 nu-l cunosc și aplicația nu mai pornește deloc. Se verifică cu `grep -n "(?<[=!]" index.html` (trebuie să nu găsească nimic în cod).
 
