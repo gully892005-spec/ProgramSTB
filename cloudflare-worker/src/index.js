@@ -1278,11 +1278,76 @@ async function _ruleaza(env, programatLa) {
   return raport.join('\n');
 }
 
+// ══════════════════════════════════════════════════════════════
+// [16.2] 📰 ȘTIRI DESPRE STB — din Google News (căutări RSS publice), o dată pe oră.
+// Se păstrează doar titlul, sursa, data și linkul (nu textul articolelor).
+//   stiri         { act, lista:[{ id, t, s, u, la }] }   ultimele 20, cel mult 14 zile
+//   stiriAscunse/<id>  ascunse de admin
+// ══════════════════════════════════════════════════════════════
+const STIRI_CAUTARI = [
+  { q: '"Societatea de Transport București"', toate: true },
+  { q: 'site:stb.ro', toate: true },
+  { q: 'STB București tramvai OR autobuz OR troleibuz', toate: false },
+];
+const STIRI_TRANSPORT = /tramvai|autobuz|troleibuz|\blini[ae]\b|\blinii\b|depou|vatman|șofer|sofer|transport|călăt|calat|abonament|bilet|grev|salari|stație|statie|traseu|metrou|călători/i;
+const STIRI_STB = /\bSTB\b|Societatea de Transport Bucure/i;
+function _stiriEnt(t) {
+  return String(t || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n)).replace(/&#x([0-9a-f]+);/gi, (m, n) => String.fromCharCode(parseInt(n, 16)))
+    .replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
+    .replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+}
+function _stiriDinRss(xml, toate) {
+  const out = [];
+  for (const m of String(xml || '').matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+    const it = m[1], g = re => { const x = re.exec(it); return x ? _stiriEnt(x[1]) : ''; };
+    let t = g(/<title>([\s\S]*?)<\/title>/), u = g(/<link>([\s\S]*?)<\/link>/), s = g(/<source[^>]*>([\s\S]*?)<\/source>/);
+    const la = Date.parse(g(/<pubDate>([\s\S]*?)<\/pubDate>/)) || 0;
+    if (s && t.endsWith(' - ' + s)) t = t.slice(0, -(s.length + 3)).trim();
+    if (!t || !/^https:\/\//.test(u) || !la) continue;
+    if (!STIRI_STB.test(t + ' ' + s) && !toate) continue;
+    if (!toate && !STIRI_TRANSPORT.test(t)) continue;
+    out.push({ id: _hashScurt(t.toLowerCase().replace(/[^a-z0-9ăâîșțşţ]/g, '')), t: t.slice(0, 200), s: s.slice(0, 60), u: u.slice(0, 600), la });
+  }
+  return out;
+}
+async function _stiriPoate(env, fortat) {
+  const m = await getJSON(urlBroadcast(env, 'stiri/act.json')).catch(() => null);
+  if (m && Date.now() - m < (fortat ? 5 * 60e3 : 60 * 60e3)) return null;   // și „refa” cel mult o dată la 5 minute
+  await _fbPut(env, 'stiri/act', Date.now()).catch(() => {});
+  const toate = [], erori = [];
+  for (const c of STIRI_CAUTARI) {
+    try {
+      const r = await fetch('https://news.google.com/rss/search?q=' + encodeURIComponent(c.q + ' when:14d') + '&hl=ro&gl=RO&ceid=RO:ro',
+        { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ProgramSTB/1.0)', 'Accept': 'application/rss+xml, application/xml, text/xml' } });
+      if (!r.ok) { erori.push(c.q + ': ' + r.status); continue; }
+      toate.push(..._stiriDinRss(await r.text(), c.toate));
+    } catch (e) { erori.push(c.q + ': ' + (e.message || e)); }
+  }
+  const vechi = await getJSON(urlBroadcast(env, 'stiri/lista.json')).catch(() => null) || [];
+  const dupa = new Map(), prag = Date.now() - 14 * 864e5;
+  for (const x of [...toate, ...(Array.isArray(vechi) ? vechi : Object.values(vechi || {}))]) if (x && x.id && x.la >= prag && !dupa.has(x.id)) dupa.set(x.id, x);
+  const lista = [...dupa.values()].sort((a, b) => b.la - a.la).slice(0, 20);
+  if (lista.length || !toate.length) await _fbPut(env, 'stiri/lista', lista).catch(() => {});
+  await _fbPut(env, 'stiri/info', { gasite: toate.length, erori: erori.slice(0, 3), la: Date.now() }).catch(() => {});
+  return { lista, erori };
+}
+async function stiriPublic(env) {
+  const [l, a, act] = await Promise.all([
+    getJSON(urlBroadcast(env, 'stiri/lista.json')).catch(() => null),
+    getJSON(urlBroadcast(env, 'stiriAscunse.json')).catch(() => null),
+    getJSON(urlBroadcast(env, 'stiri/act.json')).catch(() => null)]);
+  const asc = a || {};
+  const lista = (Array.isArray(l) ? l : Object.values(l || {})).filter(x => x && x.id && !asc[x.id]);
+  return { ok: true, act: Number(act) || 0, lista };
+}
+
 export default {
   // Rulare automată, la fiecare 5 minute (vezi wrangler.toml)
   async scheduled(event, env, ctx) {
     // [4.3] dacă rularea crapă la jumătate, rămâne scris de ce (îl vezi în „De rezolvat”)
     ctx.waitUntil(_tbPoate(env).catch(() => {}));   // [15.23] traseele troleibuzelor, o dată la 7 zile
+    ctx.waitUntil(_stiriPoate(env).catch(() => {}));   // [16.2] știrile despre STB, o dată pe oră
     ctx.waitUntil(ruleaza(env, event && event.scheduledTime).catch(e => _fbPut(env, 'adminJetoane/_rulare', { la: Date.now(), crapat: String(e && e.message || e).slice(0, 200), erori: [] }).catch(() => {})));
   },
 
@@ -1423,6 +1488,11 @@ export default {
         headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300', ...cors } });
     }
     // [1.2] Banda de avertizare (o citește oricine), ore greșite, foi trimise.
+    if (url.pathname === '/stiri') {   // [16.2]
+      if (url.searchParams.get('refa')) { try { await _stiriPoate(env, true); } catch (e) {} }
+      let r; try { r = await stiriPublic(env); } catch (e) { r = { ok: false, lista: [] }; }
+      return new Response(JSON.stringify(r), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300', ...cors } });
+    }
     if (url.pathname === '/banda') {
       let b = null;
       try { b = await getJSON(urlBroadcast(env, 'config/banda.json')); } catch (e) {}
@@ -5734,6 +5804,12 @@ async function admin(request, env) {
       return { status: 200, corp: { ok: true, n: l.length } };
     }
     // ── [1.2] Banda de avertizare ──
+    case 'stireAscunde': {   // [16.2] o știre fără legătură: o ascunde la toți
+      const id = String(cerere.id || '').replace(/[^a-z0-9]/g, '').slice(0, 20);
+      if (!id) return { status: 400, corp: { ok: false, eroare: 'Lipsește id-ul' } };
+      await _fbPut(env, `stiriAscunse/${id}`, Date.now());
+      return { status: 200, corp: { ok: true } };
+    }
     case 'bandaSeteaza': {
       const b = cerere.banda;
       if (!b) { await _fbPut(env, 'config/banda', null); return { status: 200, corp: { ok: true, banda: null } }; }
