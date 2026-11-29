@@ -5734,7 +5734,7 @@ async function admin(request, env) {
     case 'bandaSeteaza': {
       const b = cerere.banda;
       if (!b) { await _fbPut(env, 'config/banda', null); return { status: 200, corp: { ok: true, banda: null } }; }
-      const v = { text: _txt(b.text, 200), tip: ['ore', 'mesaj'].includes(b.tip) ? b.tip : 'text', culoare: ['galben', 'rosu', 'albastru'].includes(b.culoare) ? b.culoare : 'galben',
+      const v = { text: _txt(b.text, 200), tip: ['ore', 'mesaj'].includes(b.tip) ? b.tip : 'text', culoare: ['galben', 'rosu', 'albastru', 'tricolor'].includes(b.culoare) ? b.culoare : 'galben',
         tinta: (Array.isArray(b.tinta) ? b.tinta : ['all']).map(String).filter(d => d === 'all' || DEPOURI.includes(d)).slice(0, 12), la: Date.now() };
       if (!v.text) return { status: 400, corp: { ok: false, eroare: 'Scrie textul benzii.' } };
       if (!v.tinta.length) v.tinta = ['all'];
