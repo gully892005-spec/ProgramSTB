@@ -1319,26 +1319,28 @@ async function _stiriPoate(env, fortat) {
   const toate = [], erori = [], surse = {};
   // [16.3] Google News + Bing News (dacă unul nu răspunde serverului, merge celălalt)
   const H = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36', 'Accept': 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8', 'Accept-Language': 'ro-RO,ro;q=0.9' };
-  for (const c of STIRI_CAUTARI) {
-    for (const [nume, url] of [
-      ['google', 'https://news.google.com/rss/search?q=' + encodeURIComponent(c.q + ' when:14d') + '&hl=ro&gl=RO&ceid=RO:ro'],
-      ['bing', 'https://www.bing.com/news/search?q=' + encodeURIComponent(c.q) + '&format=rss&setlang=ro-RO&cc=RO']]) {
+  // [16.3] toate cererile deodată, fiecare cu cel mult 8 secunde; răspunsurile cu eroare se închid (altfel țin conexiunea ocupată)
+  const cereri = [];
+  for (const c of STIRI_CAUTARI) for (const [nume, url] of [
+      ['bing', 'https://www.bing.com/news/search?q=' + encodeURIComponent(c.q) + '&format=rss&setlang=ro-RO&cc=RO'],
+      ['google', 'https://news.google.com/rss/search?q=' + encodeURIComponent(c.q + ' when:14d') + '&hl=ro&gl=RO&ceid=RO:ro']])
+    cereri.push((async () => {
       try {
-        const r = await fetch(url, { headers: H, redirect: 'follow' });
-        const txt = r.ok ? await r.text() : '';
-        if (!r.ok) { erori.push(nume + ' ' + r.status); continue; }
-        if (!/<item>/i.test(txt)) { if (!/<rss|<channel/i.test(txt)) erori.push(nume + ': nu e RSS (' + txt.slice(0, 60).replace(/\s+/g, ' ') + ')'); continue; }
+        const r = await fetch(url, { headers: H, redirect: 'follow', signal: AbortSignal.timeout(8000) });
+        if (!r.ok) { try { await r.body?.cancel(); } catch (e) {} erori.push(nume + ' ' + r.status); return; }
+        const txt = await r.text();
+        if (!/<item>/i.test(txt)) { if (!/<rss|<channel/i.test(txt)) erori.push(nume + ': nu e RSS (' + txt.slice(0, 60).replace(/\s+/g, ' ') + ')'); return; }
         const g = _stiriDinRss(txt, c.toate); surse[nume] = (surse[nume] || 0) + g.length; toate.push(...g);
       } catch (e) { erori.push(nume + ': ' + String(e.message || e).slice(0, 80)); }
-    }
-  }
+    })());
+  await Promise.all(cereri);
   const vechi = await getJSON(urlBroadcast(env, 'stiri/lista.json')).catch(() => null) || [];
   const dupa = new Map(), prag = Date.now() - 14 * 864e5;
   for (const x of [...toate, ...(Array.isArray(vechi) ? vechi : Object.values(vechi || {}))]) if (x && x.id && x.la >= prag && !dupa.has(x.id)) dupa.set(x.id, x);
   const lista = [...dupa.values()].sort((a, b) => b.la - a.la).slice(0, 20);
   if (lista.length || !toate.length) await _fbPut(env, 'stiri/lista', lista).catch(() => {});
   await _fbPut(env, 'stiri/info', { gasite: toate.length, surse, erori: erori.slice(0, 6), la: Date.now() }).catch(() => {});
-  return { lista, erori };
+  return { lista, erori, surse, gasite: toate.length };
 }
 async function stiriPublic(env) {
   const [l, a, act, info] = await Promise.all([
@@ -1498,9 +1500,11 @@ export default {
     }
     // [1.2] Banda de avertizare (o citește oricine), ore greșite, foi trimise.
     if (url.pathname === '/stiri') {   // [16.2]
-      if (url.searchParams.get('refa')) { try { await _stiriPoate(env, true); } catch (e) {} }
+      let rulare = null;   // [16.3] la „refa”: ce a făcut căutarea chiar acum (sau de ce n-a rulat)
+      if (url.searchParams.get('refa')) { try { const x = await _stiriPoate(env, true); rulare = x ? { gasite: x.gasite, surse: x.surse, erori: x.erori } : 'n-a rulat: ultima căutare a fost acum mai puțin de 5 minute'; } catch (e) { rulare = 'eroare: ' + String(e && e.message || e).slice(0, 150); } }
       let r; try { r = await stiriPublic(env); } catch (e) { r = { ok: false, lista: [] }; }
-      return new Response(JSON.stringify(r), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300', ...cors } });
+      if (rulare) r.rulare = rulare;
+      return new Response(JSON.stringify(r), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': rulare ? 'no-store' : 'public, max-age=300', ...cors } });
     }
     if (url.pathname === '/banda') {
       let b = null;
