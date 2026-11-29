@@ -7261,6 +7261,15 @@ async function admin(request, env) {
       const { locuri, disp } = _normalizeaza(prBrut);
       const permise = Object.entries(acc || {}).filter(([, v]) => v && v.stare === 'da').map(([cheie, v]) => ({ cheie, cine: v.cine || '', tip: v.tip || '', nume: v.nume || '', raspuns: v.raspuns || v.creat || null }));
       const asteapta = Object.values(acc || {}).filter(v => v && v.stare === 'asteapta').length;
+      // [16.1] telefoanele blocate (fără număr) care au folosit numărul ăsta
+      const telBlocate = [];
+      try {
+        const tb = await getJSON(urlBroadcast(env, `telBlocNr/${nr}.json`)).catch(() => null) || {};
+        for (const h of Object.keys(tb).slice(0, 6)) {
+          const v = await getJSON(urlBroadcast(env, `blocatiDisp/${h}.json`)).catch(() => null);
+          if (v && v.tel) telBlocate.push({ h, numere: Array.isArray(v.numere) ? v.numere : [], la: Number(v.la) || 0, auto: !!v.auto, de: v.de || '', motiv: v.motiv || '', plat: v.plat || '' });
+        }
+      } catch (e) {}
       const setari = {};
       for (const k of ['p2026_depot', 'p2026_sch', 'p2026_chatname', 'p2026_push_on', 'p2026_notif_maine', 'p2026_reminder_active']) if (d[k] !== undefined) setari[k.replace('p2026_', '')] = d[k];
 
@@ -7274,7 +7283,7 @@ async function admin(request, env) {
           depotLucru: b.depotLucru || null, depots: b.depots || [], zile: b.zile || 0, setari } : null,
         program, statistica: st || null, notificari,
         dispozitive: { locuri, lista: Object.entries(disp).map(([id, v]) => ({ id, la: (v && v.la) || null, ultima: (v && v.ultima) || null, adresa: (v && v.adresa) || null })) },
-        blocat: bl || null, acces: { permise, asteapta },
+        blocat: bl || null, telBlocate, acces: { permise, asteapta },
         copii: Object.keys(copii).sort().reverse()
       } };
     }
