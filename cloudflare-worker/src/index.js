@@ -3143,6 +3143,8 @@ async function _indAnuntaColegii(env, p) {
     target: [p.dep], tip: 'update', creat: Date.now(), de: 'indicatori',
     expira: Date.parse(p.valabilDin + 'T00:00:00Z') + 7 * 86400000
   };
+  // [15.47] la autobuze / troleibuze: doar colegii autobazei respective (cei fără autobază aleasă îl primesc și ei)
+  if ((p.dep === 'autobuze' || p.dep === 'troleibuze') && p.baza) { doc.baza = p.baza; if (p.bazaNume) doc.bazaNume = String(p.bazaNume).slice(0, 40); }
   try {
     await fetch(urlBroadcast(env, 'anunturi.json'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(doc) });
   } catch (e) {}
