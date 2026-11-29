@@ -1301,9 +1301,10 @@ function _stiriDinRss(xml, toate) {
   const out = [];
   for (const m of String(xml || '').matchAll(/<item>([\s\S]*?)<\/item>/g)) {
     const it = m[1], g = re => { const x = re.exec(it); return x ? _stiriEnt(x[1]) : ''; };
-    let t = g(/<title>([\s\S]*?)<\/title>/), u = g(/<link>([\s\S]*?)<\/link>/), s = g(/<source[^>]*>([\s\S]*?)<\/source>/);
+    let t = g(/<title>([\s\S]*?)<\/title>/), u = g(/<link>([\s\S]*?)<\/link>/), s = g(/<source[^>]*>([\s\S]*?)<\/source>/) || g(/<News:Source>([\s\S]*?)<\/News:Source>/i);   // [16.3] și Bing
     const la = Date.parse(g(/<pubDate>([\s\S]*?)<\/pubDate>/)) || 0;
     if (s && t.endsWith(' - ' + s)) t = t.slice(0, -(s.length + 3)).trim();
+    try { const q = new URL(u); if (/bing\.com$/.test(q.hostname) && q.searchParams.get('url')) u = q.searchParams.get('url'); } catch (e) {}   // [16.3] linkul direct
     if (!t || !/^https:\/\//.test(u) || !la) continue;
     if (!STIRI_STB.test(t + ' ' + s) && !toate) continue;
     if (!toate && !STIRI_TRANSPORT.test(t)) continue;
@@ -1315,31 +1316,39 @@ async function _stiriPoate(env, fortat) {
   const m = await getJSON(urlBroadcast(env, 'stiri/act.json')).catch(() => null);
   if (m && Date.now() - m < (fortat ? 5 * 60e3 : 60 * 60e3)) return null;   // și „refa” cel mult o dată la 5 minute
   await _fbPut(env, 'stiri/act', Date.now()).catch(() => {});
-  const toate = [], erori = [];
+  const toate = [], erori = [], surse = {};
+  // [16.3] Google News + Bing News (dacă unul nu răspunde serverului, merge celălalt)
+  const H = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36', 'Accept': 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8', 'Accept-Language': 'ro-RO,ro;q=0.9' };
   for (const c of STIRI_CAUTARI) {
-    try {
-      const r = await fetch('https://news.google.com/rss/search?q=' + encodeURIComponent(c.q + ' when:14d') + '&hl=ro&gl=RO&ceid=RO:ro',
-        { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ProgramSTB/1.0)', 'Accept': 'application/rss+xml, application/xml, text/xml' } });
-      if (!r.ok) { erori.push(c.q + ': ' + r.status); continue; }
-      toate.push(..._stiriDinRss(await r.text(), c.toate));
-    } catch (e) { erori.push(c.q + ': ' + (e.message || e)); }
+    for (const [nume, url] of [
+      ['google', 'https://news.google.com/rss/search?q=' + encodeURIComponent(c.q + ' when:14d') + '&hl=ro&gl=RO&ceid=RO:ro'],
+      ['bing', 'https://www.bing.com/news/search?q=' + encodeURIComponent(c.q) + '&format=rss&setlang=ro-RO&cc=RO']]) {
+      try {
+        const r = await fetch(url, { headers: H, redirect: 'follow' });
+        const txt = r.ok ? await r.text() : '';
+        if (!r.ok) { erori.push(nume + ' ' + r.status); continue; }
+        if (!/<item>/i.test(txt)) { if (!/<rss|<channel/i.test(txt)) erori.push(nume + ': nu e RSS (' + txt.slice(0, 60).replace(/\s+/g, ' ') + ')'); continue; }
+        const g = _stiriDinRss(txt, c.toate); surse[nume] = (surse[nume] || 0) + g.length; toate.push(...g);
+      } catch (e) { erori.push(nume + ': ' + String(e.message || e).slice(0, 80)); }
+    }
   }
   const vechi = await getJSON(urlBroadcast(env, 'stiri/lista.json')).catch(() => null) || [];
   const dupa = new Map(), prag = Date.now() - 14 * 864e5;
   for (const x of [...toate, ...(Array.isArray(vechi) ? vechi : Object.values(vechi || {}))]) if (x && x.id && x.la >= prag && !dupa.has(x.id)) dupa.set(x.id, x);
   const lista = [...dupa.values()].sort((a, b) => b.la - a.la).slice(0, 20);
   if (lista.length || !toate.length) await _fbPut(env, 'stiri/lista', lista).catch(() => {});
-  await _fbPut(env, 'stiri/info', { gasite: toate.length, erori: erori.slice(0, 3), la: Date.now() }).catch(() => {});
+  await _fbPut(env, 'stiri/info', { gasite: toate.length, surse, erori: erori.slice(0, 6), la: Date.now() }).catch(() => {});
   return { lista, erori };
 }
 async function stiriPublic(env) {
-  const [l, a, act] = await Promise.all([
+  const [l, a, act, info] = await Promise.all([
     getJSON(urlBroadcast(env, 'stiri/lista.json')).catch(() => null),
     getJSON(urlBroadcast(env, 'stiriAscunse.json')).catch(() => null),
-    getJSON(urlBroadcast(env, 'stiri/act.json')).catch(() => null)]);
+    getJSON(urlBroadcast(env, 'stiri/act.json')).catch(() => null),
+    getJSON(urlBroadcast(env, 'stiri/info.json')).catch(() => null)]);   // [16.3] ce a găsit ultima căutare (pentru verificare)
   const asc = a || {};
   const lista = (Array.isArray(l) ? l : Object.values(l || {})).filter(x => x && x.id && !asc[x.id]);
-  return { ok: true, act: Number(act) || 0, lista };
+  return { ok: true, act: Number(act) || 0, lista, info: info || null };
 }
 
 export default {
