@@ -1426,6 +1426,9 @@ export default {
     if (url.pathname === '/banda') {
       let b = null;
       try { b = await getJSON(urlBroadcast(env, 'config/banda.json')); } catch (e) {}
+      // [15.53] telefoanele cu aplicația mai veche de 15.51 nu știu „tricolor” și dădeau eroare (cul[0]):
+      // le trimitem o culoare pe care o știu, iar cele noi citesc `tri`
+      if (b && b.culoare === 'tricolor') b = Object.assign({}, b, { culoare: 'albastru', tri: true });
       return new Response(JSON.stringify({ ok: true, banda: b || null }), {
         headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=60', ...cors } });
     }
