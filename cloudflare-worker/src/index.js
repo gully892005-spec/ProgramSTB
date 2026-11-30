@@ -1288,9 +1288,13 @@ const STIRI_CAUTARI = [
   { q: '"Societatea de Transport București"', toate: true },
   { q: 'site:stb.ro', toate: true },
   { q: 'STB București tramvai OR autobuz OR troleibuz', toate: false },
+  // [16.4] și știrile în care titlul nu scrie „STB” (ex. „Opt mașini lovite de un autobuz în București”) — STB se caută și în rezumat
+  { q: 'autobuz București', toate: false },
+  { q: 'tramvai București', toate: false },
+  { q: 'troleibuz București', toate: false },
 ];
 const STIRI_TRANSPORT = /tramvai|autobuz|troleibuz|\blini[ae]\b|\blinii\b|depou|vatman|șofer|sofer|transport|călăt|calat|abonament|bilet|grev|salari|stație|statie|traseu|metrou|călători/i;
-const STIRI_STB = /\bSTB\b|Societatea de Transport Bucure/i;
+const STIRI_STB = /\bSTB\b|Societ(?:atea|ății|atii|ăţii) de Transport Bucure/i;   // [16.4] și „Societății de Transport București”
 function _stiriEnt(t) {
   return String(t || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
     .replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n)).replace(/&#x([0-9a-f]+);/gi, (m, n) => String.fromCharCode(parseInt(n, 16)))
@@ -1303,10 +1307,11 @@ function _stiriDinRss(xml, toate) {
     const it = m[1], g = re => { const x = re.exec(it); return x ? _stiriEnt(x[1]) : ''; };
     let t = g(/<title>([\s\S]*?)<\/title>/), u = g(/<link>([\s\S]*?)<\/link>/), s = g(/<source[^>]*>([\s\S]*?)<\/source>/) || g(/<News:Source>([\s\S]*?)<\/News:Source>/i);   // [16.3] și Bing
     const la = Date.parse(g(/<pubDate>([\s\S]*?)<\/pubDate>/)) || 0;
+    const rez = g(/<description>([\s\S]*?)<\/description>/);   // [16.4] rezumatul articolului (doar pentru filtru, nu se păstrează)
     if (s && t.endsWith(' - ' + s)) t = t.slice(0, -(s.length + 3)).trim();
     try { const q = new URL(u); if (/bing\.com$/.test(q.hostname) && q.searchParams.get('url')) u = q.searchParams.get('url'); } catch (e) {}   // [16.3] linkul direct
     if (!t || !/^https:\/\//.test(u) || !la) continue;
-    if (!STIRI_STB.test(t + ' ' + s) && !toate) continue;
+    if (!STIRI_STB.test(t + ' ' + s + ' ' + rez) && !toate) continue;   // [16.4] STB poate fi doar în rezumat
     if (!toate && !STIRI_TRANSPORT.test(t)) continue;
     out.push({ id: _hashScurt(t.toLowerCase().replace(/[^a-z0-9ăâîșțşţ]/g, '')), t: t.slice(0, 200), s: s.slice(0, 60), u: u.slice(0, 600), la });
   }
