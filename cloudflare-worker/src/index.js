@@ -1279,7 +1279,7 @@ async function _ruleaza(env, programatLa) {
 }
 
 // ══════════════════════════════════════════════════════════════
-// [16.2] 📰 ȘTIRI DESPRE STB — din Google News (căutări RSS publice), o dată pe oră.
+// [16.2] 📰 ȘTIRI DESPRE STB — din Bing News (căutări RSS publice), o dată pe oră.
 // Se păstrează doar titlul, sursa, data și linkul (nu textul articolelor).
 //   stiri         { act, lista:[{ id, t, s, u, la }] }   ultimele 20, cel mult 14 zile
 //   stiriAscunse/<id>  ascunse de admin
@@ -1312,6 +1312,8 @@ function _stiriDinRss(xml, toate) {
   }
   return out;
 }
+// [16.4] link care trece prin Google News (nu duce direct la articol)
+function _stiriGoogle(x) { return /^https:\/\/news\.google\./i.test(String(x && x.u || '')); }
 async function _stiriPoate(env, fortat) {
   const m = await getJSON(urlBroadcast(env, 'stiri/act.json')).catch(() => null);
   if (m && Date.now() - m < (fortat ? 5 * 60e3 : 60 * 60e3)) return null;   // și „refa” cel mult o dată la 5 minute
@@ -1322,8 +1324,8 @@ async function _stiriPoate(env, fortat) {
   // [16.3] toate cererile deodată, fiecare cu cel mult 8 secunde; răspunsurile cu eroare se închid (altfel țin conexiunea ocupată)
   const cereri = [];
   for (const c of STIRI_CAUTARI) for (const [nume, url] of [
-      ['bing', 'https://www.bing.com/news/search?q=' + encodeURIComponent(c.q) + '&format=rss&setlang=ro-RO&cc=RO'],
-      ['google', 'https://news.google.com/rss/search?q=' + encodeURIComponent(c.q + ' when:14d') + '&hl=ro&gl=RO&ceid=RO:ro']])
+      // [16.4] fără Google News: linkurile lui trec prin news.google.com, care pe telefon arată uneori „We're sorry…” (blocare anti-robot)
+      ['bing', 'https://www.bing.com/news/search?q=' + encodeURIComponent(c.q) + '&format=rss&setlang=ro-RO&cc=RO']])
     cereri.push((async () => {
       try {
         const r = await fetch(url, { headers: H, redirect: 'follow', signal: AbortSignal.timeout(8000) });
@@ -1336,7 +1338,7 @@ async function _stiriPoate(env, fortat) {
   await Promise.all(cereri);
   const vechi = await getJSON(urlBroadcast(env, 'stiri/lista.json')).catch(() => null) || [];
   const dupa = new Map(), prag = Date.now() - 14 * 864e5;
-  for (const x of [...toate, ...(Array.isArray(vechi) ? vechi : Object.values(vechi || {}))]) if (x && x.id && x.la >= prag && !dupa.has(x.id)) dupa.set(x.id, x);
+  for (const x of [...toate, ...(Array.isArray(vechi) ? vechi : Object.values(vechi || {}))]) if (x && x.id && x.la >= prag && !_stiriGoogle(x) && !dupa.has(x.id)) dupa.set(x.id, x);   // [16.4] fără linkuri Google
   const lista = [...dupa.values()].sort((a, b) => b.la - a.la).slice(0, 20);
   if (lista.length || !toate.length) await _fbPut(env, 'stiri/lista', lista).catch(() => {});
   await _fbPut(env, 'stiri/info', { gasite: toate.length, surse, erori: erori.slice(0, 6), la: Date.now() }).catch(() => {});
@@ -1349,7 +1351,7 @@ async function stiriPublic(env) {
     getJSON(urlBroadcast(env, 'stiri/act.json')).catch(() => null),
     getJSON(urlBroadcast(env, 'stiri/info.json')).catch(() => null)]);   // [16.3] ce a găsit ultima căutare (pentru verificare)
   const asc = a || {};
-  const lista = (Array.isArray(l) ? l : Object.values(l || {})).filter(x => x && x.id && !asc[x.id]);
+  const lista = (Array.isArray(l) ? l : Object.values(l || {})).filter(x => x && x.id && !asc[x.id] && !_stiriGoogle(x));   // [16.4] cele vechi de la Google nu se mai arată
   return { ok: true, act: Number(act) || 0, lista, info: info || null };
 }
 
