@@ -1292,8 +1292,10 @@ const STIRI_CAUTARI = [
   { q: 'autobuz București', toate: false },
   { q: 'tramvai București', toate: false },
   { q: 'troleibuz București', toate: false },
+  { q: 'STB', toate: false },   // [16.4] orice știre cu „STB” (ex. „Firma lui Gruia Stoica cere 1,1 miliarde de lei de la STB…”)
 ];
-const STIRI_TRANSPORT = /tramvai|autobuz|troleibuz|\blini[ae]\b|\blinii\b|depou|vatman|șofer|sofer|transport|călăt|calat|abonament|bilet|grev|salari|stație|statie|traseu|metrou|călători/i;
+const STIRI_TRANSPORT = /tramvai|autobuz|troleibuz|insolven|datori|creditor|licita|achizi|primări|primari|\blini[ae]\b|\blinii\b|depou|vatman|șofer|sofer|transport|călăt|calat|abonament|bilet|grev|salari|stație|statie|traseu|metrou|călători/i;
+// [16.4] + insolvență, datorii, creditori, licitații, achiziții, primărie (cu „STB” în titlu)
 const STIRI_STB = /\bSTB\b|Societ(?:atea|ății|atii|ăţii) de Transport Bucure/i;   // [16.4] și „Societății de Transport București”
 function _stiriEnt(t) {
   return String(t || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
@@ -1328,9 +1330,11 @@ async function _stiriPoate(env, fortat) {
   const H = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36', 'Accept': 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8', 'Accept-Language': 'ro-RO,ro;q=0.9' };
   // [16.3] toate cererile deodată, fiecare cu cel mult 8 secunde; răspunsurile cu eroare se închid (altfel țin conexiunea ocupată)
   const cereri = [];
+  // [16.4] fără Google News: linkurile lui trec prin news.google.com, care pe telefon arată uneori „We're sorry…” (blocare anti-robot)
+  // [16.4] fiecare căutare de două ori: după relevanță și după dată (altfel articolele de pe site-uri mici, ca radarlocal.ro, rămân pe dinafară)
   for (const c of STIRI_CAUTARI) for (const [nume, url] of [
-      // [16.4] fără Google News: linkurile lui trec prin news.google.com, care pe telefon arată uneori „We're sorry…” (blocare anti-robot)
-      ['bing', 'https://www.bing.com/news/search?q=' + encodeURIComponent(c.q) + '&format=rss&setlang=ro-RO&cc=RO']])
+      ['bing', 'https://www.bing.com/news/search?q=' + encodeURIComponent(c.q) + '&format=rss&setlang=ro-RO&cc=RO'],
+      ['bing-data', 'https://www.bing.com/news/search?q=' + encodeURIComponent(c.q) + '&qft=' + encodeURIComponent('sortbydate="1"') + '&format=rss&setlang=ro-RO&cc=RO']])
     cereri.push((async () => {
       try {
         const r = await fetch(url, { headers: H, redirect: 'follow', signal: AbortSignal.timeout(8000) });
@@ -1344,7 +1348,7 @@ async function _stiriPoate(env, fortat) {
   const vechi = await getJSON(urlBroadcast(env, 'stiri/lista.json')).catch(() => null) || [];
   const dupa = new Map(), prag = Date.now() - 14 * 864e5;
   for (const x of [...toate, ...(Array.isArray(vechi) ? vechi : Object.values(vechi || {}))]) if (x && x.id && x.la >= prag && !_stiriGoogle(x) && !dupa.has(x.id)) dupa.set(x.id, x);   // [16.4] fără linkuri Google
-  const lista = [...dupa.values()].sort((a, b) => b.la - a.la).slice(0, 20);
+  const lista = [...dupa.values()].sort((a, b) => b.la - a.la).slice(0, 40);   // [16.4] 40 în loc de 20 (sunt mai multe căutări)
   if (lista.length || !toate.length) await _fbPut(env, 'stiri/lista', lista).catch(() => {});
   await _fbPut(env, 'stiri/info', { gasite: toate.length, surse, erori: erori.slice(0, 6), la: Date.now() }).catch(() => {});
   return { lista, erori, surse, gasite: toate.length };
