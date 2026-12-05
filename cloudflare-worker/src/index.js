@@ -1636,6 +1636,11 @@ export default {
       return new Response(JSON.stringify(r.corp), { status: r.status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors } });
     }
     // [15.05] notificările, statistica, blocarea și „mesaj nou în chat” trec prin worker: Firebase se poate închide
+    if (url.pathname === '/legitimatie') {   // [16.12]
+      let r;
+      try { r = await legitimatieTel(request, env); } catch (e) { r = { status: 500, corp: { ok: false, eroare: String(e && e.message || e).slice(0, 120) } }; }
+      return new Response(JSON.stringify(r.corp), { status: r.status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors } });
+    }
     if (url.pathname === '/push-telefon' || url.pathname === '/stat' || url.pathname === '/blocat-stare' || url.pathname === '/chat-recent') {
       let r;
       try { r = url.pathname === '/push-telefon' ? await pushTelefon(request, env) : url.pathname === '/stat' ? await statTelefon(request, env)
@@ -2860,6 +2865,47 @@ async function blocatStare(request, env) {
     else muta = { dep: m.dep, baza: m.baza || '', id: m.id };
   }
   return { status: 200, corp: { ok: true, b: b || null, ...(muta ? { muta } : {}) } };
+}
+// ══════════════════════════════════════════════════════════════
+// [16.12] 🪪 VERIFICAREA CU LEGITIMAȚIA
+//   config/legitimatie   { stare: 'oprit' | 'test', testeri: { nr: 1 } }   (adminul o schimbă din panou)
+//   legitAsteapta/<nr>   { la, dev, poza (base64 JPEG), citit: { numere, card } }   poza ștearsă la decizie
+//   legitRefuz/<nr>      { la, motiv: 'alta' | 'nu' }   (colegul vede „trimite altă poză”)
+//   adminJetoane/_verif/<nr>   bifa „✅ Verificat” (aceeași ca în 16.10), cu de: 'automat' sau numele adminului
+// Citirea legitimației se face pe telefon (poza nu pleacă nicăieri pentru citire). La „automat” serverul
+// primește doar rezultatul; poza ajunge aici numai când omul o trimite la admin, și se șterge la decizie.
+// ══════════════════════════════════════════════════════════════
+const LEGIT_CFG = 'config/legitimatie', LEGIT_AST = 'legitAsteapta', LEGIT_REF = 'legitRefuz';
+async function _legitCfg(env) { return await getJSON(urlBroadcast(env, `${LEGIT_CFG}.json`)).catch(() => null) || { stare: 'oprit', testeri: {} }; }
+function _legitPentru(cfg, nr) { return cfg && (cfg.stare === 'toti' || (cfg.stare === 'test' && cfg.testeri && cfg.testeri[nr])); }
+async function legitimatieTel(request, env) {
+  const { e, c, nr, dev } = await _citesteCerereTel(request); if (e) return e;
+  if (!(await _dispInregistrat(env, nr, dev))) return { status: 403, corp: { ok: false, eroare: 'Telefonul nu e înregistrat pe numărul ăsta.' } };
+  const op = String(c.op || 'stare');
+  const [cfg, v, ast, ref] = await Promise.all([_legitCfg(env), getJSON(urlBroadcast(env, `${VERIF}/${nr}.json`)).catch(() => null),
+    getJSON(urlBroadcast(env, `${LEGIT_AST}/${nr}/la.json`)).catch(() => null), getJSON(urlBroadcast(env, `${LEGIT_REF}/${nr}.json`)).catch(() => null)]);
+  const stare = () => ({ ok: true, activ: !!_legitPentru(cfg, nr), verificat: !!(v && v.la), asteapta: !!ast, refuz: ref && ref.motiv ? ref.motiv : null });
+  if (op === 'stare') return { status: 200, corp: stare() };
+  if (!_legitPentru(cfg, nr)) return { status: 403, corp: { ok: false, eroare: 'Verificarea nu e pornită pentru tine.' } };
+  if (v && v.la) return { status: 200, corp: stare() };
+  if (!(await _limitaZi(env, 'legit', nr, 12))) return { status: 429, corp: { ok: false, eroare: 'Prea multe încercări azi. Încearcă mâine.' } };
+  const citit = { numere: (Array.isArray(c.numere) ? c.numere : []).map(x => String(x).replace(/\D/g, '').slice(0, 8)).filter(Boolean).slice(0, 12), card: c.card === true };
+  if (op === 'automat') {
+    // telefonul a găsit numărul exact pe card (și textul „card de identitate” / STB)
+    if (!citit.numere.includes(nr) || !citit.card) return { status: 400, corp: { ok: false, eroare: 'Citirea nu se potrivește.' } };
+    await _fbPut(env, `${VERIF}/${nr}`, { la: Date.now(), de: 'automat', nota: 'citit automat de pe legitimație' });
+    await Promise.all([_fbPut(env, `${LEGIT_AST}/${nr}`, null).catch(() => {}), _fbPut(env, `${LEGIT_REF}/${nr}`, null).catch(() => {})]);
+    return { status: 200, corp: { ...stare(), verificat: true, asteapta: false, refuz: null } };
+  }
+  if (op === 'trimite') {
+    const p = String(c.poza || '');
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(p) || p.length < 2000) return { status: 400, corp: { ok: false, eroare: 'Poza lipsește sau e stricată.' } };
+    if (p.length > 3000000) return { status: 413, corp: { ok: false, eroare: 'Poza e prea mare.' } };
+    await _fbPut(env, `${LEGIT_AST}/${nr}`, { la: Date.now(), dev: dev.slice(0, 12), poza: p, citit, plat: _pt(c.plat || '', 20) });
+    await _fbPut(env, `${LEGIT_REF}/${nr}`, null).catch(() => {});
+    return { status: 200, corp: { ...stare(), asteapta: true, refuz: null } };
+  }
+  return { status: 400, corp: { ok: false, eroare: 'Operație necunoscută' } };
 }
 async function chatRecent(request, env) {
   const { e, c, nr, dev } = await _citesteCerereTel(request); if (e) return e;
@@ -6879,7 +6925,7 @@ async function admin(request, env) {
       // ca la „Șterge-mi datele” din aplicație: conversația cu adminul, accesele, numele din chat, agenda, foile trimise
       try { await _stergeNr(env, nr, true); } catch (e) {}
       const cai = ['push', 'backup', 'backupIstoric', 'stats', 'proprietar', 'blocati',
-        'istNr', 'istTel', 'mutaNr', AST, NRA, 'scosi', 'mutaDep', CHATN, 'agenda', OBS, VERIF, STERSE, 'telBlocNr', `limite/autoadd`];   // [15.25] și observațiile · [15.26] și urma ștergerii
+        'istNr', 'istTel', 'mutaNr', AST, NRA, 'scosi', 'mutaDep', CHATN, 'agenda', OBS, VERIF, LEGIT_AST, LEGIT_REF, STERSE, 'telBlocNr', `limite/autoadd`];   // [15.25] și observațiile · [15.26] și urma ștergerii
       const sterse = [];
       const esuate = [];
       await Promise.all(cai.map(async (cale) => {
@@ -7207,6 +7253,43 @@ async function admin(request, env) {
         nota: String(cerere.nota || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 200) };
       await _fbPut(env, `${VERIF}/${nr}`, v);
       return { status: 200, corp: { ok: true, nr, verif: v } };
+    }
+    // [16.12] 🪪 legitimații: setări, lista celor trimise la admin, poza, decizia
+    case 'legitSetari': {
+      const cfg = await _legitCfg(env);
+      if (cerere.stare !== undefined) {
+        if (!['oprit', 'test'].includes(cerere.stare)) return { status: 400, corp: { ok: false, eroare: 'Stare necunoscută' } };
+        cfg.stare = cerere.stare;
+      }
+      if (Array.isArray(cerere.testeri)) { cfg.testeri = {}; cerere.testeri.map(nrCurat).filter(Boolean).slice(0, 300).forEach(n => cfg.testeri[n] = 1); }
+      if (cerere.stare !== undefined || Array.isArray(cerere.testeri)) await _fbPut(env, LEGIT_CFG, cfg);
+      return { status: 200, corp: { ok: true, cfg } };
+    }
+    case 'legitLista': {
+      const u = urlBroadcast(env, `${LEGIT_AST}.json`);
+      const ch = await getJSON(u + (u.includes('?') ? '&' : '?') + 'shallow=true').catch(() => null) || {};
+      const lista = await Promise.all(Object.keys(ch).slice(0, 100).map(async nr => {
+        const [la, citit] = await Promise.all([getJSON(urlBroadcast(env, `${LEGIT_AST}/${nr}/la.json`)).catch(() => 0), getJSON(urlBroadcast(env, `${LEGIT_AST}/${nr}/citit.json`)).catch(() => null)]);
+        return { nr, la: Number(la) || 0, citit: citit || {} };
+      }));
+      const v = await getJSON(urlBroadcast(env, `${VERIF}.json`)).catch(() => null) || {};
+      const vs = Object.values(v).filter(x => x && x.la);
+      return { status: 200, corp: { ok: true, lista: lista.sort((a, b) => a.la - b.la), cfg: await _legitCfg(env),
+        verificati: { total: vs.length, automat: vs.filter(x => x.de === 'automat').length } } };
+    }
+    case 'legitPoza': {
+      const nr = nrCurat(cerere.nr); if (!nr) return { status: 400, corp: { ok: false, eroare: 'Lipsește numărul' } };
+      const p = await getJSON(urlBroadcast(env, `${LEGIT_AST}/${nr}/poza.json`)).catch(() => null);
+      return { status: 200, corp: { ok: true, nr, poza: p || null } };
+    }
+    case 'legitDecide': {
+      const nr = nrCurat(cerere.nr); if (!nr) return { status: 400, corp: { ok: false, eroare: 'Lipsește numărul' } };
+      const d = String(cerere.decizie || '');
+      if (!['ok', 'alta', 'nu'].includes(d)) return { status: 400, corp: { ok: false, eroare: 'Decizie necunoscută' } };
+      if (d === 'ok') await _fbPut(env, `${VERIF}/${nr}`, { la: Date.now(), de: String(cerere.de || 'admin').slice(0, 40), nota: 'legitimație verificată din poză' });
+      else await _fbPut(env, `${LEGIT_REF}/${nr}`, { la: Date.now(), motiv: d });
+      await _fbPut(env, `${LEGIT_AST}/${nr}`, null);   // poza se șterge la orice decizie
+      return { status: 200, corp: { ok: true, nr, decizie: d } };
     }
     case 'verifLista': {
       const v = await getJSON(urlBroadcast(env, `${VERIF}.json`)).catch(() => null) || {};
