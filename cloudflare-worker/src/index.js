@@ -3830,6 +3830,7 @@ async function _convAduMesajeAdmin(env, nr) {
 // ══════════════════════════════════════════════════════════════
 const CHATN = 'adminJetoane/_chatNume', CHATU = 'adminJetoane/_chatUid';
 const OBS = 'adminJetoane/_obs';   // [15.25] observațiile adminului, pe număr
+const VERIF = 'adminJetoane/_verif';   // [16.10] colegi verificați cu legitimația (doar adminii văd)
 const STERSE = 'adminJetoane/_sterse';   // [15.26] cine și-a șters singur datele: când și de pe ce telefoane
 async function chatNumeLeaga(request, env) {
   if (request.method !== 'POST') return { status: 405, corp: { ok: false, eroare: 'Doar POST' } };
@@ -6878,7 +6879,7 @@ async function admin(request, env) {
       // ca la „Șterge-mi datele” din aplicație: conversația cu adminul, accesele, numele din chat, agenda, foile trimise
       try { await _stergeNr(env, nr, true); } catch (e) {}
       const cai = ['push', 'backup', 'backupIstoric', 'stats', 'proprietar', 'blocati',
-        'istNr', 'istTel', 'mutaNr', AST, NRA, 'scosi', 'mutaDep', CHATN, 'agenda', OBS, STERSE, 'telBlocNr', `limite/autoadd`];   // [15.25] și observațiile · [15.26] și urma ștergerii
+        'istNr', 'istTel', 'mutaNr', AST, NRA, 'scosi', 'mutaDep', CHATN, 'agenda', OBS, VERIF, STERSE, 'telBlocNr', `limite/autoadd`];   // [15.25] și observațiile · [15.26] și urma ștergerii
       const sterse = [];
       const esuate = [];
       await Promise.all(cai.map(async (cale) => {
@@ -7198,6 +7199,21 @@ async function admin(request, env) {
       return { status: 200, corp: { ok: true, nr, nume } };
     }
 
+    // [16.10] ✅ Verificat cu legitimația: data, cine a verificat, o notă. „da: false” scoate verificarea.
+    case 'verifScrie': {
+      const nr = nrCurat(cerere.nr);
+      if (!nr) return { status: 400, corp: { ok: false, eroare: 'Lipsește numărul' } };
+      const v = cerere.da === false ? null : { la: Date.now(), de: String(cerere.de || 'admin').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 40),
+        nota: String(cerere.nota || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 200) };
+      await _fbPut(env, `${VERIF}/${nr}`, v);
+      return { status: 200, corp: { ok: true, nr, verif: v } };
+    }
+    case 'verifLista': {
+      const v = await getJSON(urlBroadcast(env, `${VERIF}.json`)).catch(() => null) || {};
+      const lista = {}; for (const [nr, x] of Object.entries(v)) if (x && x.la) lista[nr] = { la: Number(x.la) || 0, de: x.de || '' };
+      return { status: 200, corp: { ok: true, lista } };
+    }
+
     // [15.25] Observațiile adminului despre un coleg: text liber, le vede doar el.
     case 'obsScrie': {
       const nr = nrCurat(cerere.nr);
@@ -7274,6 +7290,7 @@ async function admin(request, env) {
       try { stats = await getJSON(urlBroadcast(env, 'stats.json')) || {}; } catch (e) {}
       const blocatiC = await citesteBlocati(env);
       let chatN = {}; try { chatN = await getJSON(urlBroadcast(env, `${CHATN}.json`)) || {}; } catch (e) {}   // [4.2]
+      let verifC = {}; try { verifC = await getJSON(urlBroadcast(env, `${VERIF}.json`)) || {}; } catch (e) {}   // [16.10]
       const toate = new Set([...Object.keys(b), ...Object.keys(st), ...Object.keys(pu), ...Object.keys(pr), ...Object.keys(agenda), ...Object.keys(chatN)]);
       const fara = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
       const cifre = q.replace(/[^0-9]/g, '');
@@ -7287,7 +7304,7 @@ async function admin(request, env) {
         const dupaChat = !cifre && numeChat.some(x => cuvinte.every(c => fara(x).includes(c)));
         if (!dupaNr && !dupaNume && !dupaChat) continue;
         gasite.push({ nr, nume, chatNume: cn ? cn.nume || '' : '', depot: (stats[nr] && stats[nr].depot) || (cn && cn.dep) || null,
-          areProgram: !!b[nr], areNotificari: !!pu[nr], blocat: !!blocatiC[nr], exact: nr === cifre });
+          areProgram: !!b[nr], areNotificari: !!pu[nr], blocat: !!blocatiC[nr], verificat: !!(verifC[nr] && verifC[nr].la), exact: nr === cifre });
       }
       gasite.sort((x, y) => (y.exact - x.exact) || x.nr.localeCompare(y.nr));
       return { status: 200, corp: { ok: true, total: gasite.length, lista: gasite.slice(0, 30) } };
@@ -7298,9 +7315,9 @@ async function admin(request, env) {
       const nr = nrSauCheie(cerere.nr);   // [14.1]
       if (!nr) return { status: 400, corp: { ok: false, eroare: 'Număr de serviciu lipsă' } };
       const ia = async (cale) => { try { return await getJSON(urlBroadcast(env, cale + '.json')); } catch (e) { return null; } };
-      const [b, st, pu, prBrut, bl, ag, acc, obs, sters] = await Promise.all([
+      const [b, st, pu, prBrut, bl, ag, acc, obs, sters, verif] = await Promise.all([
         ia(`backup/${nr}`), ia(`stats/${nr}`), ia(`push/${nr}`), ia(`proprietar/${nr}`),
-        ia(`blocati/${nr}`), ia(`agenda/${nr}`), ia(`acces/${nr}`), ia(`${OBS}/${nr}`), ia(`${STERSE}/${nr}`)   // [15.25] observațiile adminului · [15.26] ștergerea singur
+        ia(`blocati/${nr}`), ia(`agenda/${nr}`), ia(`acces/${nr}`), ia(`${OBS}/${nr}`), ia(`${STERSE}/${nr}`), ia(`${VERIF}/${nr}`)   // [15.25] observațiile adminului · [15.26] ștergerea singur · [16.10] verificat
       ]);
       let copii = {};
       try { const u = urlBroadcast(env, `backupIstoric/${nr}.json`); copii = await getJSON(u + (u.includes('?') ? '&' : '?') + 'shallow=true') || {}; } catch (e) {}
@@ -7376,6 +7393,7 @@ async function admin(request, env) {
       return { status: 200, corp: { ok: true, nr,
         nume: (ag && ag.nume) || '', tel: (ag && ag.tel) || '',
         obs: (obs && obs.t) ? { t: String(obs.t), la: Number(obs.la) || 0 } : null,   // [15.25]
+        verif: (verif && verif.la) ? { la: Number(verif.la) || 0, de: String(verif.de || ''), nota: String(verif.nota || '') } : null,   // [16.10]
         sters: (sters && sters.la) ? { la: Number(sters.la), dep: sters.dep || '', tel: sters.tel || '', nume: sters.nume || '', telefoane: Object.keys(sters.h || {}).length } : null,   // [15.26]
         chat: await getJSON(urlBroadcast(env, `${CHATN}/${nr}.json`)).catch(() => null),   // [4.2] numele din chat
         exista: !!(b || st || pu || prBrut || ag),
