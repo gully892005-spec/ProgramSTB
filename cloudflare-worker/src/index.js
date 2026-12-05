@@ -7274,8 +7274,10 @@ async function admin(request, env) {
       }));
       const v = await getJSON(urlBroadcast(env, `${VERIF}.json`)).catch(() => null) || {};
       const vs = Object.values(v).filter(x => x && x.la);
+      // [16.17] și cine sunt: numărul, când, de cine (automat / numele adminului)
+      const cine = Object.entries(v).filter(([, x]) => x && x.la).map(([nr, x]) => ({ nr, la: Number(x.la) || 0, de: String(x.de || '') })).sort((a, b) => b.la - a.la);
       return { status: 200, corp: { ok: true, lista: lista.sort((a, b) => a.la - b.la), cfg: await _legitCfg(env),
-        verificati: { total: vs.length, automat: vs.filter(x => x.de === 'automat').length } } };
+        verificati: { total: vs.length, automat: vs.filter(x => x.de === 'automat').length, cine } } };
     }
     case 'legitPoza': {
       const nr = nrCurat(cerere.nr); if (!nr) return { status: 400, corp: { ok: false, eroare: 'Lipsește numărul' } };
