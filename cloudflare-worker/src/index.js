@@ -2698,7 +2698,8 @@ async function _revendica(request, env, ctx) {
     let tel = '';
     try { tel = (await getJSON(urlBroadcast(env, 'config/contact.json'))) || ''; } catch (e) {}   // [15.05]
     const seSterge = nou1504 ? await _seStergeDate(env, nr, T, disp).catch(() => 0) : 0;   // [15.08]
-    return { status: 200, corp: { ok: false, stare: 'ocupat', tel: String(tel || ''), locuri, ocupate, ...(seSterge ? { seSterge } : {}) } };
+    const dispPornit = !!_legitPentru(await _legitCfg(env).catch(() => null), nr);   // [16.21] cod / aprobare / legitimație doar unde e pornită legitimația
+    return { status: 200, corp: { ok: false, stare: 'ocupat', tel: String(tel || ''), locuri, ocupate, disp: dispPornit, ...(seSterge ? { seSterge } : {}) } };
   }
 
   // ── număr liber: îl verificăm cu foaia ──
@@ -3005,6 +3006,9 @@ async function dispozitivTel(request, env) {
   const { e, c, nr, dev } = await _citesteCerereTel(request); if (e) return e;
   const op = String(c.op || ''), acum = Date.now();
   const R = (corp, status) => ({ status: status || 200, corp });
+  // [16.21] dispozitivele noi (cod, aprobare, legitimație) merg doar unde e pornită verificarea cu legitimația
+  if (['codNou', 'intraCod', 'cereAprobare', 'legit'].includes(op) && !_legitPentru(await _legitCfg(env).catch(() => null), nr))
+    return R({ ok: false, stare: 'oprit', eroare: 'Adăugarea de dispozitive nu e pornită încă pentru numărul ăsta.' });
 
   // ── de pe telefonul tău (cel înregistrat pe număr) ──
   if (['codNou', 'codAnuleaza', 'lista', 'scoate', 'raspunde', 'cereri'].includes(op)) {
