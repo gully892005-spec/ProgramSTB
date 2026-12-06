@@ -3003,17 +3003,22 @@ async function _dispListaPentru(env, nr, dev) {
   for (const [d, x] of Object.entries(cer || {})) {
     if (!x || x.raspuns) continue;
     if (acum - (Number(x.la) || 0) > 30 * 60000) { await _fbPut(env, `${DISP_CER}/${nr}/${d}`, null).catch(() => {}); continue; }
+    if (x.cod) {   // [16.26] cerere de cod: se arată doar cât timp codul ăla e cel activ
+      if (!(cod && cod.pt === d && Number(cod.exp) > acum)) continue;
+      C.push({ k: await _dispK(d), la: Number(x.la) || 0, plat: String(x.plat || ''), inst: !!x.inst, cod: String(x.cod), exp: Number(cod.exp) });
+      continue;
+    }
     C.push({ k: await _dispK(d), la: Number(x.la) || 0, plat: String(x.plat || ''), inst: !!x.inst });
   }
   return { ok: true, max: DISP_MAX, locuri, disp: L.sort((a, b) => a.la - b.la), cereri: C,
-    cod: cod && Number(cod.exp) > acum ? { exp: Number(cod.exp) } : null, acum };
+    cod: cod && Number(cod.exp) > acum && !cod.pt ? { exp: Number(cod.exp) } : null, acum };   // [16.26] codul cerut de pe dispozitivul nou se vede la cereri
 }
 async function dispozitivTel(request, env) {
   const { e, c, nr, dev } = await _citesteCerereTel(request); if (e) return e;
   const op = String(c.op || ''), acum = Date.now();
   const R = (corp, status) => ({ status: status || 200, corp });
   // [16.21] dispozitivele noi (cod, aprobare, legitimație) merg doar unde e pornită verificarea cu legitimația
-  if (['codNou', 'intraCod', 'cereAprobare', 'legit'].includes(op) && !_legitPentru(await _legitCfg(env).catch(() => null), nr))
+  if (['codNou', 'intraCod', 'cereAprobare', 'cereCod', 'legit'].includes(op) && !_legitPentru(await _legitCfg(env).catch(() => null), nr))
     return R({ ok: false, stare: 'oprit', eroare: 'Adăugarea de dispozitive nu e pornită încă pentru numărul ăsta.' });
 
   // ── de pe telefonul tău (cel înregistrat pe număr) ──
@@ -3053,7 +3058,13 @@ async function dispozitivTel(request, env) {
         const x = cer[tinta];
         const a = await _dispAdauga(env, nr, tinta, { plat: x.plat || '', inst: !!x.inst, amp: x.amp || '', ip: x.ip || '' }, x.adresa || '', 'aprobat');
         if (!a.ok) return R({ ok: false, plin: !!a.plin, eroare: a.plin ? `Ai deja ${DISP_MAX} dispozitive. Scoate unul și apasă din nou „Da”.` : 'Nu s-a putut salva.' });
-      } else await _fbPut(env, `${DISP_CER}/${nr}/${tinta}`, { la: Number(cer[tinta].la) || acum, raspuns: 'nu' });
+      } else {
+        await _fbPut(env, `${DISP_CER}/${nr}/${tinta}`, { la: Number(cer[tinta].la) || acum, raspuns: 'nu' });
+        if (cer[tinta].cod) {   // [16.26] „Nu sunt eu”: codul trimis pentru dispozitivul ăla se anulează
+          const C = await getJSON(urlBroadcast(env, `${DISP_COD}/${nr}.json`)).catch(() => null);
+          if (C && C.pt === tinta) await _fbPut(env, `${DISP_COD}/${nr}`, null).catch(() => {});
+        }
+      }
       return R(await _dispListaPentru(env, nr, dev));
     }
     return R(await _dispListaPentru(env, nr, dev));   // lista / cereri
@@ -3070,10 +3081,11 @@ async function dispozitivTel(request, env) {
     const cod = String(c.cod || '').replace(/\D/g, '');
     const C = await getJSON(urlBroadcast(env, `${DISP_COD}/${nr}.json`)).catch(() => null);
     if (!C || !C.h) return R({ ok: false, stare: 'fara' });
-    if (acum > Number(C.exp)) { await _fbPut(env, `${DISP_COD}/${nr}`, null).catch(() => {}); return R({ ok: false, stare: 'expirat' }); }
+    const stergeCer = () => C.pt ? _fbPut(env, `${DISP_CER}/${nr}/${C.pt}`, null).catch(() => {}) : null;   // [16.26]
+    if (acum > Number(C.exp)) { await _fbPut(env, `${DISP_COD}/${nr}`, null).catch(() => {}); await stergeCer(); return R({ ok: false, stare: 'expirat' }); }
     if (cod.length !== 4 || (await _dispCodH(nr, cod)) !== C.h) {
       const g = (Number(C.gres) || 0) + 1;
-      if (g >= 5) { await _fbPut(env, `${DISP_COD}/${nr}`, null).catch(() => {}); return R({ ok: false, stare: 'anulat' }); }
+      if (g >= 5) { await _fbPut(env, `${DISP_COD}/${nr}`, null).catch(() => {}); await stergeCer(); return R({ ok: false, stare: 'anulat' }); }
       await _fbPut(env, `${DISP_COD}/${nr}/gres`, g).catch(() => {});
       return R({ ok: false, stare: 'gresit', raman: 5 - g });
     }
@@ -3081,9 +3093,23 @@ async function dispozitivTel(request, env) {
     const a = await _dispAdauga(env, nr, dev, T, adresa, 'cod');
     return a.ok ? R({ ok: true, stare: 'intrat' }) : (a.plin ? plin() : R({ ok: false, eroare: a.eroare }, 502));
   }
+  // [16.26] 🔢 codul cerut de pe dispozitivul nou: serverul îl face și îl trimite pe telefonul verificat (notificare + fereastră)
+  if (op === 'cereCod') {
+    const ex = await getJSON(urlBroadcast(env, `${DISP_CER}/${nr}/${dev}.json`)).catch(() => null);
+    const C0 = await getJSON(urlBroadcast(env, `${DISP_COD}/${nr}.json`)).catch(() => null);
+    if (ex && ex.cod && !ex.raspuns && C0 && C0.pt === dev && Number(C0.exp) > acum && acum - (Number(ex.la) || 0) < 60000)
+      return R({ ok: true, stare: 'trimis', exp: Number(C0.exp), acum });   // tocmai l-a cerut: nu-l mai trimitem o dată
+    if (!(await _limitaZi(env, 'dispcer', nr, 6))) return R({ ok: false, stare: 'limita' }, 429);
+    const cod = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, '0');
+    const exp = acum + 10 * 60000;
+    await _fbPut(env, `${DISP_COD}/${nr}`, { h: await _dispCodH(nr, cod), exp, gres: 0, pt: dev });
+    await _fbPut(env, `${DISP_CER}/${nr}/${dev}`, { la: acum, plat: T.plat, inst: T.inst, amp: T.amp, ip: T.ip, cod, ...(adresa ? { adresa } : {}) });
+    const tr = await _pushLa(env, nr, `📱 Codul pentru dispozitivul nou: ${cod}`, `${T.plat || 'Un dispozitiv'} cere să intre pe numărul ${nr}. Dacă ești tu, scrie codul pe el. Dacă nu ești tu, nu-l da nimănui.`, 'dispcod', './?disp=1');
+    return R({ ok: true, stare: 'trimis', exp, acum, notif: !!tr });
+  }
   if (op === 'cereAprobare') {
     const ex = await getJSON(urlBroadcast(env, `${DISP_CER}/${nr}/${dev}.json`)).catch(() => null);
-    if (ex && !ex.raspuns && acum - (Number(ex.la) || 0) < 30 * 60000) return R({ ok: true, stare: 'asteapta', la: Number(ex.la) });
+    if (ex && !ex.raspuns && !ex.cod && acum - (Number(ex.la) || 0) < 30 * 60000) return R({ ok: true, stare: 'asteapta', la: Number(ex.la) });
     if (!(await _limitaZi(env, 'dispcer', nr, 6))) return R({ ok: false, stare: 'limita' }, 429);
     await _fbPut(env, `${DISP_CER}/${nr}/${dev}`, { la: acum, plat: T.plat, inst: T.inst, amp: T.amp, ip: T.ip, ...(adresa ? { adresa } : {}) });
     await _pushLa(env, nr, '📲 Cineva vrea să intre pe numărul tău', `${T.plat || 'Un dispozitiv'} cere să intre pe numărul ${nr}. Deschide aplicația și răspunde Da sau Nu.`, 'dispcer', './?disp=1');
