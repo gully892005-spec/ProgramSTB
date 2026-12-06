@@ -2949,6 +2949,8 @@ async function legitimatieTel(request, env) {
     if (p.length > 3000000) return { status: 413, corp: { ok: false, eroare: 'Poza e prea mare.' } };
     await _fbPut(env, `${LEGIT_AST}/${nr}`, { la: Date.now(), dev: dev.slice(0, 12), d: dev, poza: p, citit, plat: _pt(c.plat || '', 20) });
     await _fbPut(env, `${LEGIT_REF}/${nr}`, null).catch(() => {});
+    // [16.32] adminul află pe loc
+    await _anuntaAdminii(env, '🪪 Legitimație de verificat', `${nr} a trimis poza legitimației. Atinge ca s-o vezi.`, 'legit', './?deschide=legit').catch(() => 0);
     return { status: 200, corp: { ...stare(), asteapta: true, refuz: null } };
   }
   return { status: 400, corp: { ok: false, eroare: 'Operație necunoscută' } };
@@ -3222,6 +3224,7 @@ async function dispozitivTel(request, env) {
       return R({ ok: true, stare: 'intrat' });
     }
     await _fbPut(env, `${DISP_LEG}/${nr}/${dev}`, rec);
+    await _anuntaAdminii(env, '📱 Dispozitiv nou de verificat', `${nr} vrea să intre de pe alt telefon cu legitimația. Atinge ca s-o vezi.`, 'legit-disp', './?deschide=legit').catch(() => 0);   // [16.32]
     return R({ ok: true, stare: 'admin' });
   }
   return R({ ok: false, eroare: 'Operație necunoscută' }, 400);
@@ -5253,14 +5256,14 @@ async function cerereStare(request, env) {
   return { status: 200, corp: { ok: true, aprobat: !!disp[dev] } };
 }
 
-async function _anuntaAdminii(env, titlu, text, tag) {
+async function _anuntaAdminii(env, titlu, text, tag, url) {   // [16.32] + url: ce deschide notificarea
   if (!env.VAPID_PUBLIC || !env.VAPID_PRIVATE) return 0;
   let lista = null;
   try { lista = await getJSON(urlBroadcast(env, 'config/adminNotif.json')); } catch (e) { return 0; }
   if (!lista || typeof lista !== 'object') return 0;
   const vapid = { subject: 'mailto:programstb@example.com', publicKey: env.VAPID_PUBLIC, privateKey: env.VAPID_PRIVATE };
   // [4.3] sufix unic: fiecare cerere / mesaj / eroare rămâne separat în bara de notificări
-  const payload = JSON.stringify({ title: titlu, body: text, tag: (tag || 'admin') + '-' + Date.now().toString(36), url: './' });
+  const payload = JSON.stringify({ title: titlu, body: text, tag: (tag || 'admin') + '-' + Date.now().toString(36), url: url || './' });
   let trimise = 0;
   for (const nr of Object.keys(lista)) {
     if (!lista[nr]) continue;
