@@ -2882,7 +2882,15 @@ async function blocatStare(request, env) {
 // primește doar rezultatul; poza ajunge aici numai când omul o trimite la admin, și se șterge la decizie.
 // ══════════════════════════════════════════════════════════════
 const LEGIT_CFG = 'config/legitimatie', LEGIT_AST = 'legitAsteapta', LEGIT_REF = 'legitRefuz';
-async function _legitCfg(env) { return await getJSON(urlBroadcast(env, `${LEGIT_CFG}.json`)).catch(() => null) || { stare: 'oprit', testeri: {} }; }
+// [16.29] setările se țin 30 s în memoria worker-ului: cu verificarea pornită pentru toți, fiecare deschidere a aplicației le cerea din Firebase
+let _legitCfgMem = null, _legitCfgLa = 0;
+async function _legitCfg(env) {
+  if (_legitCfgMem && Date.now() - _legitCfgLa < 30000) return JSON.parse(JSON.stringify(_legitCfgMem));
+  const cfg = await getJSON(urlBroadcast(env, `${LEGIT_CFG}.json`)).catch(() => undefined);
+  if (cfg === undefined) return { stare: 'oprit', testeri: {} };   // citirea n-a mers: nu ținem minte nimic
+  _legitCfgMem = cfg || { stare: 'oprit', testeri: {} }; _legitCfgLa = Date.now();
+  return JSON.parse(JSON.stringify(_legitCfgMem));
+}
 // [16.18] numele de pe legitimație: doar litere, spații, cratimă; „NABOLEANU MIHAI” → „Naboleanu Mihai”
 function _legitNumeCurat(x) { return String(x || '').replace(/[^A-Za-zĂÂÎȘȚăâîșțŞşŢţ \-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60); }
 function _legitNumeFrumos(x) { return _legitNumeCurat(x).toLowerCase().replace(/(^|[ \-])(\S)/g, (m, a, b) => a + b.toUpperCase()); }
@@ -3001,8 +3009,9 @@ async function _dispListaPentru(env, nr, dev) {
     la: Number(x && x.la) || 0, ultima: Number(x && x.ultima) || Number(x && x.la) || 0, cum: String((x && x.cum) || '') })));
   const C = [];
   for (const [d, x] of Object.entries(cer || {})) {
-    if (!x || x.raspuns) continue;
-    if (acum - (Number(x.la) || 0) > 30 * 60000) { await _fbPut(env, `${DISP_CER}/${nr}/${d}`, null).catch(() => {}); continue; }
+    // [16.29] și cele cu răspuns se șterg după 30 de minute (rămâneau pentru totdeauna, iar telefonul lui citea lista la fiecare deschidere)
+    if (!x || acum - (Number(x.la) || 0) > 30 * 60000) { await _fbPut(env, `${DISP_CER}/${nr}/${d}`, null).catch(() => {}); continue; }
+    if (x.raspuns) continue;
     if (x.cod) {   // [16.26] cerere de cod: se arată doar cât timp codul ăla e cel activ
       if (!(cod && cod.pt === d && Number(cod.exp) > acum)) continue;
       C.push({ k: await _dispK(d), la: Number(x.la) || 0, plat: String(x.plat || ''), inst: !!x.inst, cod: String(x.cod), exp: Number(cod.exp) });
@@ -7533,11 +7542,11 @@ async function admin(request, env) {
     case 'legitSetari': {
       const cfg = await _legitCfg(env);
       if (cerere.stare !== undefined) {
-        if (!['oprit', 'test'].includes(cerere.stare)) return { status: 400, corp: { ok: false, eroare: 'Stare necunoscută' } };
+        if (!['oprit', 'test', 'toti'].includes(cerere.stare)) return { status: 400, corp: { ok: false, eroare: 'Stare necunoscută' } };   // [16.29] + pentru toți
         cfg.stare = cerere.stare;
       }
       if (Array.isArray(cerere.testeri)) { cfg.testeri = {}; cerere.testeri.map(nrCurat).filter(Boolean).slice(0, 300).forEach(n => cfg.testeri[n] = 1); }
-      if (cerere.stare !== undefined || Array.isArray(cerere.testeri)) await _fbPut(env, LEGIT_CFG, cfg);
+      if (cerere.stare !== undefined || Array.isArray(cerere.testeri)) { await _fbPut(env, LEGIT_CFG, cfg); _legitCfgMem = cfg; _legitCfgLa = Date.now(); }   // [16.29]
       return { status: 200, corp: { ok: true, cfg } };
     }
     case 'legitLista': {
