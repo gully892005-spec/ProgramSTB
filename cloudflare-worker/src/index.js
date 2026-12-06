@@ -2942,7 +2942,7 @@ async function legitimatieTel(request, env) {
 const DISP_COD = 'dispCod', DISP_CER = 'dispCereri', DISP_LEG = 'legitDisp', DISP_MAX = 4;
 const _dispK = async dev => (await hashJeton('disp:' + dev)).slice(0, 12);
 const _dispCodH = async (nr, cod) => (await hashJeton('cod:' + nr + ':' + cod)).slice(0, 32);
-const _DISP_CUM = { cod: 'cu codul de 4 cifre', aprobat: 'aprobat de pe telefonul tău', legit: 'cu legitimația', legitAdmin: 'cu legitimația, aprobat de admin' };
+const _DISP_CUM = { cod: 'cu codul de 4 cifre', aprobat: 'aprobat de pe telefonul tău', legit: 'cu legitimația', legitAdmin: 'cu legitimația, aprobat de admin', reintrat: 'cu legitimația, după ce și-a șters datele' };
 // numele de pe legitimație seamănă cu cel știut? (cel puțin un nume de 4+ litere, cu cel mult o literă greșită)
 function _numeSeamana(a, b) {
   const t = x => _legitNumeCurat(x).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().split(/[ \-]+/).filter(w => w.length >= 4);
@@ -2962,10 +2962,11 @@ async function _dispNouBlocat(env, nr, dev) {   // telefonul blocat / respins de
   return !!(b || (ast && ast.respins) || bn);
 }
 // Adaugă dispozitivul pe număr. faraLoc: plin (4) → iese cel nefolosit de cel mai mult timp (telefonul pierdut).
-async function _dispAdauga(env, nr, dev, T, adresa, cum, faraLoc) {
+async function _dispAdauga(env, nr, dev, T, adresa, cum, faraLoc, inlocuieste) {
   const { locuri, disp } = _normalizeaza(await getJSON(urlBroadcast(env, `proprietar/${nr}.json`)).catch(() => null));
   if (disp[dev]) return { ok: true, deja: true };
   let scos = '';
+  if (inlocuieste && disp[inlocuieste]) { delete disp[inlocuieste]; scos = inlocuieste; }   // [16.22] același telefon, cu datele șterse
   if (Object.keys(disp).length >= DISP_MAX) {
     if (!faraLoc) return { ok: false, plin: true };
     const u = x => Number(x && x.ultima) || Number(x && x.la) || 0;
@@ -2978,11 +2979,11 @@ async function _dispAdauga(env, nr, dev, T, adresa, cum, faraLoc) {
     body: JSON.stringify({ locuri: Math.max(Math.min(locuri, DISP_MAX), Object.keys(disp).length), disp }) });
   if (!r.ok) return { ok: false, eroare: 'Firebase ' + r.status };
   await Promise.all([_fbPut(env, `scosi/${nr}/${dev}`, null), _fbPut(env, `${AST}/${nr}/${dev}`, null), _fbPut(env, `${DISP_CER}/${nr}/${dev}`, null),
-    scos ? _fbPut(env, `scosi/${nr}/${scos}`, acum) : null].map(p => p && p.catch(() => {})));
+    scos ? _fbPut(env, `scosi/${nr}/${scos}`, acum) : null, scos ? _fbPut(env, `push/${nr}/subs/${scos}`, null) : null].map(p => p && p.catch(() => {})));
   const plat = (T && T.plat) || 'Un dispozitiv';
   await _istTelNoteaza(env, nr, { fa: 'disp', fel: cum, plat: (T && T.plat) || '' });
   await _rezScrie(env, { fel: 'ok', nr, cine: 'automat', ce: 'dispozitiv nou pe număr', citat: `${plat}, ${_DISP_CUM[cum] || cum}` }).catch(() => {});
-  await _pushLa(env, nr, '📱 Dispozitiv nou pe numărul tău', `${plat} a intrat pe numărul ${nr} (${_DISP_CUM[cum] || cum}). Nu ești tu? Scoate-l: ☁️ Programul meu → 📱 Dispozitivele mele.`, 'disp', './?disp=1');
+  if (!(cum === 'reintrat' && !Object.keys(disp).some(d => d !== dev))) await _pushLa(env, nr, cum === 'reintrat' ? '🔁 Telefonul tău a reintrat pe număr' : '📱 Dispozitiv nou pe numărul tău', `${plat} a intrat pe numărul ${nr} (${_DISP_CUM[cum] || cum}). Nu ești tu? Scoate-l: ☁️ Programul meu → 📱 Dispozitivele mele.`, 'disp', './?disp=1');
   return { ok: true, scos: !!scos };
 }
 async function _dispListaPentru(env, nr, dev) {
@@ -3110,7 +3111,27 @@ async function dispozitivTel(request, env) {
     const ultimaAuto = Number(await getJSON(urlBroadcast(env, cheieAuto + '.json')).catch(() => 0)) || 0;
     // intră singur doar dacă: numărul citit e al lui, e card STB, numele (dacă îl știm din verificare) se potrivește
     // și n-a mai intrat cineva așa pe numărul ăsta în ultimele 30 de zile
-    const auto = citit.numere.includes(nr) && citit.card && (v && v.numeCard ? numeOk === true : numeOk !== false) && acum - ultimaAuto > 30 * 864e5;
+    const citireOk = citit.numere.includes(nr) && citit.card && (v && v.numeCard ? numeOk === true : numeOk !== false);
+    // [16.22] același telefon (același model și fel) care și-a șters datele: îl înlocuim pe cel vechi, fără limita de 30 de zile,
+    // dacă numărul e deja verificat cu legitimația; cel mult 6 reintrări pe lună pe un număr
+    let pesteReintrari = false;
+    if (citireOk && v && v.la && T.amp && T.plat) {
+      const { disp: D } = _normalizeaza(await getJSON(urlBroadcast(env, `proprietar/${nr}.json`)).catch(() => null));
+      const vechi = Object.keys(D).find(d => D[d] && D[d].amp === T.amp && D[d].plat === T.plat);
+      const cheieR = `limite/dispreintra/${nr}/${acumRo().data.slice(0, 7)}`;
+      const nR = vechi ? Number(await getJSON(urlBroadcast(env, cheieR + '.json')).catch(() => 99)) || 0 : 99;
+      if (vechi && nR < 6) {
+        const a = await _dispAdauga(env, nr, dev, T, adresa, 'reintrat', true, vechi);
+        if (!a.ok) return R({ ok: false, eroare: a.eroare || 'Nu s-a putut salva.' }, 502);
+        await _fbPut(env, cheieR, nR + 1).catch(() => {});
+        await _fbPut(env, `${DISP_LEG}/${nr}/${vechi}`, null).catch(() => {});   // în panou rămâne doar ultima reintrare
+        await _fbPut(env, `${DISP_LEG}/${nr}/${dev}`, { la: acum, citit, numeVerif: numeVerif.slice(0, 60), ...(numeOk !== null ? { numeOk } : {}),
+          plat: T.plat, auto: 1, reintrat: nR + 1 }).catch(() => {});   // fără poză: e același telefon; adminul vede doar că s-a întâmplat
+        return R({ ok: true, stare: 'intrat', reintrat: nR + 1 });
+      }
+      pesteReintrari = !!vechi;   // peste 6 pe lună → la admin
+    }
+    const auto = citireOk && !pesteReintrari && acum - ultimaAuto > 30 * 864e5;
     const rec = { la: acum, poza: p, citit, numeVerif: numeVerif.slice(0, 60), ...(numeOk !== null ? { numeOk } : {}),
       plat: T.plat, inst: T.inst, amp: T.amp, ip: T.ip, ...(adresa ? { adresa } : {}) };
     if (auto) {
@@ -5061,7 +5082,9 @@ async function cerereAdmin(request, env) {
   const toate = await getJSON(urlBroadcast(env, 'mesajeAdmin.json')).catch(() => null) || {};
   const vechi = Object.entries(toate).find(([id, x]) => x && x.cerere && x.nr === nr && x.dev === dev);
   const id = vechi ? vechi[0] : _id12();
-  await _fbPut(env, `mesajeAdmin/${id}`, { cerere: motiv, nr, dev, fel, text, la: Date.now(), plat: _txt(c.plat, 20), dep: _txt(c.dep, 20), v: _txt(c.v, 10), ...info });
+  let Tc = {}; try { Tc = _astCeTrimite(c, request); } catch (e) {}
+  await _fbPut(env, `mesajeAdmin/${id}`, { cerere: motiv, nr, dev, fel, text, la: Date.now(), plat: _txt(c.plat, 20), dep: _txt(c.dep, 20), v: _txt(c.v, 10), ...info,
+    ...(Tc.amp ? { ampT: Tc.amp } : {}), instT: !!Tc.inst });   // [16.22] modelul telefonului, pus pe dispozitiv la „Mută” / „Adaugă”
   if (motiv === 'ocupat' && !vechi) await _istTelNoteaza(env, nr, { fa: 'cerere', fel, plat: _txt(c.plat, 20) });   // [15.11]
   const ce = motiv === 'ocupat' ? ({ telefon_nou: 'și-a schimbat telefonul', al_doilea: 'vrea încă un telefon', altceva: 'număr ocupat' }[fel]) : 'e blocat';
   await _anuntaAdminii(env, (motiv === 'ocupat' ? '📵 ' : '🔒 ') + nr + ' — ' + ce, text ? text.slice(0, 120) : 'Rezolvi din panou, De rezolvat.', 'cerere-admin').catch(() => 0);
@@ -6256,9 +6279,10 @@ async function admin(request, env) {
         const { locuri, disp } = _normalizeaza(_pr);
         if (cerere.fa === 'muta') { const sc = {}; for (const k of Object.keys(disp)) if (k !== dev) sc[k] = acum; await _marcajeScrie(env, `scosi/${nr}`, sc); }   // [15.04]
         await _fbPut(env, `scosi/${nr}/${dev}`, null).catch(() => {});
+        const dNou = { la: acum, ultima: acum, ...(m.plat ? { plat: _txt(m.plat, 20) } : {}), ...(m.ampT ? { amp: _txt(m.ampT, 40) } : {}), ...(typeof m.instT === 'boolean' ? { inst: m.instT } : {}) };   // [16.22]
         const nou = cerere.fa === 'muta'
-          ? { locuri: 1, disp: { [dev]: { la: acum, ultima: acum } } }
-          : { locuri: Math.min(5, Math.max(locuri, Object.keys(disp).length + 1)), disp: Object.assign({}, disp, { [dev]: { la: acum, ultima: acum } }) };
+          ? { locuri: 1, disp: { [dev]: dNou } }
+          : { locuri: Math.min(5, Math.max(locuri, Object.keys(disp).length + 1)), disp: Object.assign({}, disp, { [dev]: dNou }) };
         await _fbPut(env, `proprietar/${nr}`, nou);
         await _istTelNoteaza(env, nr, { fa: cerere.fa, plat: _txt(m.plat, 20), cine: adm2 ? String(adm2.nr) : 'admin' });   // [15.11]
       } else if (cerere.fa === 'deblocheaza') {
@@ -7524,10 +7548,10 @@ async function admin(request, env) {
         const devs = await getJSON(_urlShallow(env, `${DISP_LEG}/${nr}.json`)).catch(() => null) || {};
         for (const dev of Object.keys(devs).slice(0, 6)) {
           const g = k => getJSON(urlBroadcast(env, `${DISP_LEG}/${nr}/${dev}/${k}.json`)).catch(() => null);
-          const [la, citit, auto, numeVerif, numeOk, plat, refuz] = await Promise.all(['la', 'citit', 'auto', 'numeVerif', 'numeOk', 'plat', 'refuz'].map(g));
+          const [la, citit, auto, numeVerif, numeOk, plat, refuz, reintrat] = await Promise.all(['la', 'citit', 'auto', 'numeVerif', 'numeOk', 'plat', 'refuz', 'reintrat'].map(g));
           if (refuz) continue;
           if (auto && acum - (Number(la) || 0) > 30 * 864e5) { await _fbPut(env, `${DISP_LEG}/${nr}/${dev}`, null).catch(() => {}); continue; }
-          lista.push({ nr, dev, la: Number(la) || 0, citit: citit || {}, auto: !!auto, numeVerif: String(numeVerif || ''), numeOk: numeOk === null ? null : !!numeOk, plat: String(plat || '') });
+          lista.push({ nr, dev, la: Number(la) || 0, citit: citit || {}, auto: !!auto, numeVerif: String(numeVerif || ''), numeOk: numeOk === null ? null : !!numeOk, plat: String(plat || ''), reintrat: Number(reintrat) || 0 });
         }
       }
       return { status: 200, corp: { ok: true, lista: lista.sort((a, b) => a.la - b.la) } };
