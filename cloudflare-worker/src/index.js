@@ -2887,9 +2887,12 @@ async function _legitCfg(env) { return await getJSON(urlBroadcast(env, `${LEGIT_
 function _legitNumeCurat(x) { return String(x || '').replace(/[^A-Za-zĂÂÎȘȚăâîșțŞşŢţ \-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60); }
 function _legitNumeFrumos(x) { return _legitNumeCurat(x).toLowerCase().replace(/(^|[ \-])(\S)/g, (m, a, b) => a + b.toUpperCase()); }
 // pune numele confirmat la bifa de verificat și, dacă agenda n-are nume, și în agendă
+// [16.24] numele citit de aplicație (pe care s-ar putea ca omul să nu-l confirme): doar dacă arată a nume și prenume
+const _legitNumeBun = x => { const w = _legitNumeCurat(x).split(/[ \-]+/).filter(t => t.length >= 2); return w.length >= 2 && w.join('').length >= 6; };
 async function _legitPuneNume(env, nr, nume, citit, de) {
   const n = _legitNumeFrumos(nume); if (n.length < 3) return null;
   await _fbPatch(env, `${VERIF}/${nr}`, { numeCard: n, numeCitit: _legitNumeCurat(citit).slice(0, 60), numeDe: String(de || '').slice(0, 40), numeLa: Date.now() });
+  if (de === 'citit') return n;   // [16.24] citit de aplicație, neconfirmat: nu intră în agendă
   const ag = await getJSON(urlBroadcast(env, `agenda/${nr}/nume.json`)).catch(() => null);
   if (!ag) await _fbPatch(env, `agenda/${nr}`, { nume: n });
   return n;
@@ -2917,6 +2920,8 @@ async function legitimatieTel(request, env) {
     if (!citit.numere.includes(nr) || !citit.card) return { status: 400, corp: { ok: false, eroare: 'Citirea nu se potrivește.' } };
     await _fbPut(env, `${VERIF}/${nr}`, { la: Date.now(), de: 'automat', nota: 'citit automat de pe legitimație' });
     await Promise.all([_fbPut(env, `${LEGIT_AST}/${nr}`, null).catch(() => {}), _fbPut(env, `${LEGIT_REF}/${nr}`, null).catch(() => {})]);
+    // [16.24] numele citit se salvează pe loc; dacă îl confirmă / corectează după, îl înlocuiește
+    if (_legitNumeBun(citit.nume)) await _legitPuneNume(env, nr, citit.nume, citit.nume, 'citit').catch(() => {});
     return { status: 200, corp: { ...stare(), verificat: true, asteapta: false, refuz: null } };
   }
   if (op === 'trimite') {
@@ -3140,6 +3145,7 @@ async function dispozitivTel(request, env) {
       await _fbPut(env, cheieAuto, acum).catch(() => {});
       await _fbPut(env, `${DISP_LEG}/${nr}/${dev}`, Object.assign(rec, { auto: 1 }));   // adminul vede poza după (✓ Văzut / 🗑 Scoate-l)
       if (!(v && v.la)) await _fbPut(env, `${VERIF}/${nr}`, { la: acum, de: 'automat', nota: 'citit automat de pe legitimație (dispozitiv nou)' }).catch(() => {});
+      if (!(v && v.numeCard) && _legitNumeBun(citit.nume)) await _legitPuneNume(env, nr, citit.nume, citit.nume, 'citit').catch(() => {});   // [16.24]
       return R({ ok: true, stare: 'intrat' });
     }
     await _fbPut(env, `${DISP_LEG}/${nr}/${dev}`, rec);
