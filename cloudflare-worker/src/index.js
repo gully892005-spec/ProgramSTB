@@ -2677,7 +2677,10 @@ async function _revendica(request, env, ctx) {
     // Safari și apoi de pe ecran, sau după ce i s-a curățat memoria. Aceeași conexiune de internet +
     // aceeași amprentă de telefon (ecran, procesor, memorie) ca un telefon al numărului văzut în
     // ultimele 3 zile → îl adăugăm singuri (cel mult de 3 ori pe lună, până la 4 telefoane).
-    if (nou1504 && T.ip && T.amp && ocupate < 4) {
+    // [16.31] cu legitimația pornită nu mai intră nimeni singur pe un număr ocupat (soț / soție cu același telefon
+    // pe același Wi-Fi, colegi cu același model la depou): doar cu codul de pe telefonul lui sau cu legitimația
+    const legitPornit = nou1504 && T.ip && T.amp && ocupate < 4 ? !!_legitPentru(await _legitCfg(env).catch(() => null), nr) : true;
+    if (nou1504 && T.ip && T.amp && ocupate < 4 && !legitPornit) {
       const frate = Object.values(disp).find(d => d && d.ip === T.ip && d.amp === T.amp && acum - (Number(d.ultima) || Number(d.la) || 0) < 3 * 864e5);
       const cheieA = `limite/autoadd/${nr}/${acumRo().data.slice(0, 7)}`;
       const nA = frate ? (Number(await getJSON(urlBroadcast(env, cheieA + '.json')).catch(() => 99)) || 0) : 99;
@@ -2935,6 +2938,7 @@ async function legitimatieTel(request, env) {
     if (!citit.numere.includes(nr) || !citit.card) return { status: 400, corp: { ok: false, eroare: 'Citirea nu se potrivește.' } };
     await _fbPut(env, `${VERIF}/${nr}`, { la: Date.now(), de: 'automat', nota: 'citit automat de pe legitimație' });
     await Promise.all([_fbPut(env, `${LEGIT_AST}/${nr}`, null).catch(() => {}), _fbPut(env, `${LEGIT_REF}/${nr}`, null).catch(() => {})]);
+    await _legitCurataNr(env, nr, dev).catch(() => 0);   // [16.31] celelalte telefoane de pe număr, neverificate, ies
     // [16.24] numele citit se salvează pe loc; dacă îl confirmă / corectează după, îl înlocuiește
     if (_legitNumeBun(citit.nume)) await _legitPuneNume(env, nr, citit.nume, citit.nume, 'citit').catch(() => {});
     return { status: 200, corp: { ...stare(), verificat: true, asteapta: false, refuz: null } };
@@ -2943,7 +2947,7 @@ async function legitimatieTel(request, env) {
     const p = String(c.poza || '');
     if (!/^[A-Za-z0-9+/]+={0,2}$/.test(p) || p.length < 2000) return { status: 400, corp: { ok: false, eroare: 'Poza lipsește sau e stricată.' } };
     if (p.length > 3000000) return { status: 413, corp: { ok: false, eroare: 'Poza e prea mare.' } };
-    await _fbPut(env, `${LEGIT_AST}/${nr}`, { la: Date.now(), dev: dev.slice(0, 12), poza: p, citit, plat: _pt(c.plat || '', 20) });
+    await _fbPut(env, `${LEGIT_AST}/${nr}`, { la: Date.now(), dev: dev.slice(0, 12), d: dev, poza: p, citit, plat: _pt(c.plat || '', 20) });
     await _fbPut(env, `${LEGIT_REF}/${nr}`, null).catch(() => {});
     return { status: 200, corp: { ...stare(), asteapta: true, refuz: null } };
   }
@@ -3005,6 +3009,30 @@ async function _dispAdauga(env, nr, dev, T, adresa, cum, faraLoc, inlocuieste) {
   await _rezScrie(env, { fel: 'ok', nr, cine: 'automat', ce: 'dispozitiv nou pe număr', citat: `${plat}, ${_DISP_CUM[cum] || cum}` }).catch(() => {});
   if (!(cum === 'reintrat' && !Object.keys(disp).some(d => d !== dev))) await _pushLa(env, nr, cum === 'reintrat' ? '🔁 Telefonul tău a reintrat pe număr' : '📱 Dispozitiv nou pe numărul tău', `${plat} a intrat pe numărul ${nr} (${_DISP_CUM[cum] || cum}). Nu ești tu? Scoate-l: ☁️ Programul meu → 📱 Dispozitivele mele.`, 'disp', './?disp=1');
   return { ok: true, scos: !!scos };
+}
+// [16.31] Numărul tocmai verificat cu legitimația: telefoanele de dinainte de pe el (neverificate) ies.
+// Rămâne doar cel cu care s-a verificat; celelalte ale lui (tabletă, alt browser) le adaugă din nou cu codul.
+async function _legitCurataNr(env, nr, pastrez, cine) {
+  const { disp } = _normalizeaza(await getJSON(urlBroadcast(env, `proprietar/${nr}.json`)).catch(() => null));
+  if (!pastrez || !disp[pastrez]) return 0;
+  const scoase = Object.keys(disp).filter(d => d !== pastrez);
+  if (!scoase.length) return 0;
+  const r = await fetch(urlBroadcast(env, `proprietar/${nr}.json`), { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ locuri: 1, disp: { [pastrez]: disp[pastrez] } }) }).catch(() => null);
+  if (!r || !r.ok) return 0;
+  const acum = Date.now();
+  await Promise.all(scoase.flatMap(d => [_fbPut(env, `scosi/${nr}/${d}`, acum), _fbPut(env, `push/${nr}/subs/${d}`, null)]).map(p => p.catch(() => {})));
+  await _istTelNoteaza(env, nr, { fa: 'legitCurat', fel: String(scoase.length), cine: String(cine || 'automat').slice(0, 40) });
+  await _rezScrie(env, { fel: 'ok', nr, cine: cine || 'automat', ce: `verificat cu legitimația: ${scoase.length === 1 ? 'celălalt telefon a fost scos' : scoase.length + ' telefoane scoase'} de pe număr` }).catch(() => {});
+  return scoase.length;
+}
+// [16.31] telefonul care a trimis poza legitimației (în așteptare se ține și codul întreg; la cele vechi, doar începutul)
+function _legitDevDin(disp, x) {
+  if (!x) return '';
+  if (x.d && disp[x.d]) return x.d;
+  const p = String(x.dev || ''); if (p.length < 8) return '';
+  const g = Object.keys(disp).filter(d => d.slice(0, 12) === p);
+  return g.length === 1 ? g[0] : '';
 }
 async function _dispListaPentru(env, nr, dev) {
   const [{ locuri, disp }, cer, cod] = await Promise.all([
@@ -3186,7 +3214,10 @@ async function dispozitivTel(request, env) {
       if (!a.ok) return R({ ok: false, eroare: a.eroare || 'Nu s-a putut salva.' }, 502);
       await _fbPut(env, cheieAuto, acum).catch(() => {});
       await _fbPut(env, `${DISP_LEG}/${nr}/${dev}`, Object.assign(rec, { auto: 1 }));   // adminul vede poza după (✓ Văzut / 🗑 Scoate-l)
-      if (!(v && v.la)) await _fbPut(env, `${VERIF}/${nr}`, { la: acum, de: 'automat', nota: 'citit automat de pe legitimație (dispozitiv nou)' }).catch(() => {});
+      if (!(v && v.la)) {
+        await _fbPut(env, `${VERIF}/${nr}`, { la: acum, de: 'automat', nota: 'citit automat de pe legitimație (dispozitiv nou)' }).catch(() => {});
+        await _legitCurataNr(env, nr, dev).catch(() => 0);   // [16.31] numărul nu era verificat: cei de dinainte de pe el ies
+      }
       if (!(v && v.numeCard) && _legitNumeBun(citit.nume)) await _legitPuneNume(env, nr, citit.nume, citit.nume, 'citit').catch(() => {});   // [16.24]
       return R({ ok: true, stare: 'intrat' });
     }
@@ -7586,13 +7617,32 @@ async function admin(request, env) {
       const nr = nrCurat(cerere.nr); if (!nr) return { status: 400, corp: { ok: false, eroare: 'Lipsește numărul' } };
       const d = String(cerere.decizie || '');
       if (!['ok', 'alta', 'nu'].includes(d)) return { status: 400, corp: { ok: false, eroare: 'Decizie necunoscută' } };
+      // [16.31] telefonul care a trimis poza
+      const [xa, pr] = await Promise.all([getJSON(urlBroadcast(env, `${LEGIT_AST}/${nr}.json`)).catch(() => null), getJSON(urlBroadcast(env, `proprietar/${nr}.json`)).catch(() => null)]);
+      const { disp: Dp } = _normalizeaza(pr), devP = _legitDevDin(Dp, xa);
+      let scoase = 0, scos = false;
       if (d === 'ok') {
+        const v0 = await getJSON(urlBroadcast(env, `${VERIF}/${nr}/la.json`)).catch(() => null);
         await _fbPut(env, `${VERIF}/${nr}`, { la: Date.now(), de: String(cerere.de || 'admin').slice(0, 40), nota: 'legitimație verificată din poză' });
         if (cerere.nume) await _legitPuneNume(env, nr, cerere.nume, cerere.numeCitit, String(cerere.de || 'admin'));   // [16.18] numele scris de admin
+        if (!v0 && devP) scoase = await _legitCurataNr(env, nr, devP, String(cerere.de || 'admin')).catch(() => 0);   // [16.31] ceilalți, neverificați, ies
       }
       else await _fbPut(env, `${LEGIT_REF}/${nr}`, { la: Date.now(), motiv: d });
+      // [16.31] „🔒 Nu e el”: telefonul care a trimis poza iese de pe număr și nu mai poate intra singur pe el
+      if (d === 'nu' && devP) {
+        delete Dp[devP];
+        const r = await fetch(urlBroadcast(env, `proprietar/${nr}.json`), { method: Object.keys(Dp).length ? 'PUT' : 'DELETE', headers: { 'Content-Type': 'application/json' },
+          ...(Object.keys(Dp).length ? { body: JSON.stringify({ locuri: Math.max(1, Object.keys(Dp).length), disp: Dp }) } : {}) }).catch(() => null);
+        scos = !!(r && r.ok);
+        if (scos) {
+          const acum = Date.now();
+          await Promise.all([_fbPut(env, `scosi/${nr}/${devP}`, acum), _fbPut(env, `push/${nr}/subs/${devP}`, null),
+            _fbPut(env, `${AST}/${nr}/${devP}`, { la: acum, respins: acum, motiv: 'legitimatie' })].map(p => p.catch(() => {})));
+          await _istTelNoteaza(env, nr, { fa: 'legitNu', plat: String((xa && xa.plat) || '').slice(0, 20), cine: String(cerere.de || 'admin').slice(0, 40) });
+        }
+      }
       await _fbPut(env, `${LEGIT_AST}/${nr}`, null);   // poza se șterge la orice decizie
-      return { status: 200, corp: { ok: true, nr, decizie: d } };
+      return { status: 200, corp: { ok: true, nr, decizie: d, scoase, scos } };
     }
     // [16.20] 📱 dispozitive noi intrate / cerute cu legitimația
     case 'dispLegitLista': {
@@ -7624,6 +7674,11 @@ async function admin(request, env) {
         const a = await _dispAdauga(env, nr, dev, { plat: x.plat || '', inst: !!x.inst, amp: x.amp || '', ip: x.ip || '' }, x.adresa || '', 'legitAdmin', true);
         if (!a.ok) return { status: 502, corp: { ok: false, eroare: a.eroare || 'Nu s-a putut salva' } };
         await _fbPut(env, `${DISP_LEG}/${nr}/${dev}`, null);
+        // [16.31] adminul a văzut legitimația lui pe dispozitivul nou: dacă numărul nu era verificat, acum e, iar cei de dinainte ies
+        if (!(await getJSON(urlBroadcast(env, `${VERIF}/${nr}/la.json`)).catch(() => null))) {
+          await _fbPut(env, `${VERIF}/${nr}`, { la: Date.now(), de: String(cerere.de || 'admin').slice(0, 40), nota: 'legitimație verificată din poză (dispozitiv nou)' }).catch(() => {});
+          await _legitCurataNr(env, nr, dev, String(cerere.de || 'admin')).catch(() => 0);
+        }
       } else if (d === 'nu') await _fbPut(env, `${DISP_LEG}/${nr}/${dev}`, { refuz: Date.now() });   // dispozitivul vede „refuzat”
       else {
         if (d === 'scoate') {
