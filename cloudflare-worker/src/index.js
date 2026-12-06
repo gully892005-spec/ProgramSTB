@@ -1498,6 +1498,8 @@ export default {
     if (url.pathname === '/versiune') {
       let min = null;
       try { min = await getJSON(urlBroadcast(env, 'config/versiuneMinima.json')); } catch (e) {}
+      // [16.30] de la termenul legitimației (pornită pentru toți) se cere singură versiunea cu blocarea, ca nimeni să nu rămână pe una veche
+      try { const cfg = await _legitCfg(env); if (cfg.stare === 'toti' && _legitObligatoriu(cfg) && (!min || _verMai(min, LEGIT_VER_MIN) < 0)) min = LEGIT_VER_MIN; } catch (e) {}
       return new Response(JSON.stringify({ ok: true, min: min || null }), {
         headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=60', ...cors } });
     }
@@ -2905,6 +2907,10 @@ async function _legitPuneNume(env, nr, nume, citit, de) {
   if (!ag) await _fbPatch(env, `agenda/${nr}`, { nume: n });
   return n;
 }
+// [16.30] termenul: de la data asta (ora României), cine are verificarea pornită și nu e verificat nu mai poate folosi aplicația
+const LEGIT_VER_MIN = '16.30';
+function _legitObligatoriu(cfg) { return !!(cfg && cfg.termen && /^\d{4}-\d{2}-\d{2}$/.test(cfg.termen) && acumRo().data >= cfg.termen); }
+const _verMai = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); return (x[0] - y[0]) || ((x[1] || 0) - (y[1] || 0)); };
 function _legitPentru(cfg, nr) { return cfg && (cfg.stare === 'toti' || (cfg.stare === 'test' && cfg.testeri && cfg.testeri[nr])); }
 async function legitimatieTel(request, env) {
   const { e, c, nr, dev } = await _citesteCerereTel(request); if (e) return e;
@@ -2912,7 +2918,8 @@ async function legitimatieTel(request, env) {
   const op = String(c.op || 'stare');
   const [cfg, v, ast, ref] = await Promise.all([_legitCfg(env), getJSON(urlBroadcast(env, `${VERIF}/${nr}.json`)).catch(() => null),
     getJSON(urlBroadcast(env, `${LEGIT_AST}/${nr}/la.json`)).catch(() => null), getJSON(urlBroadcast(env, `${LEGIT_REF}/${nr}.json`)).catch(() => null)]);
-  const stare = () => ({ ok: true, activ: !!_legitPentru(cfg, nr), verificat: !!(v && v.la), asteapta: !!ast, refuz: ref && ref.motiv ? ref.motiv : null });
+  const stare = () => ({ ok: true, activ: !!_legitPentru(cfg, nr), verificat: !!(v && v.la), asteapta: !!ast, refuz: ref && ref.motiv ? ref.motiv : null,
+    termen: (cfg && cfg.termen) || null, obligatoriu: !!_legitPentru(cfg, nr) && _legitObligatoriu(cfg) });   // [16.30]
   if (op === 'stare') return { status: 200, corp: stare() };
   if (op === 'nume') {   // [16.18] colegul confirmă numele citit de pe legitimație
     if (!(v && v.la)) return { status: 403, corp: { ok: false, eroare: 'Întâi verifică legitimația.' } };
@@ -7545,8 +7552,13 @@ async function admin(request, env) {
         if (!['oprit', 'test', 'toti'].includes(cerere.stare)) return { status: 400, corp: { ok: false, eroare: 'Stare necunoscută' } };   // [16.29] + pentru toți
         cfg.stare = cerere.stare;
       }
+      if (cerere.termen !== undefined) {   // [16.30] 'AAAA-LL-ZZ' sau null (fără termen)
+        if (cerere.termen === null || cerere.termen === '') delete cfg.termen;
+        else if (/^\d{4}-\d{2}-\d{2}$/.test(String(cerere.termen))) cfg.termen = String(cerere.termen);
+        else return { status: 400, corp: { ok: false, eroare: 'Data trebuie să fie AAAA-LL-ZZ' } };
+      }
       if (Array.isArray(cerere.testeri)) { cfg.testeri = {}; cerere.testeri.map(nrCurat).filter(Boolean).slice(0, 300).forEach(n => cfg.testeri[n] = 1); }
-      if (cerere.stare !== undefined || Array.isArray(cerere.testeri)) { await _fbPut(env, LEGIT_CFG, cfg); _legitCfgMem = cfg; _legitCfgLa = Date.now(); }   // [16.29]
+      if (cerere.stare !== undefined || Array.isArray(cerere.testeri) || cerere.termen !== undefined) { await _fbPut(env, LEGIT_CFG, cfg); _legitCfgMem = cfg; _legitCfgLa = Date.now(); }   // [16.29]
       return { status: 200, corp: { ok: true, cfg } };
     }
     case 'legitLista': {
@@ -7561,7 +7573,8 @@ async function admin(request, env) {
       // [16.17] și cine sunt: numărul, când, de cine (automat / numele adminului)
       const cine = Object.entries(v).filter(([, x]) => x && x.la).map(([nr, x]) => ({ nr, la: Number(x.la) || 0, de: String(x.de || ''),
         numeCard: String(x.numeCard || ''), numeCitit: String(x.numeCitit || ''), numeDe: String(x.numeDe || '') })).sort((a, b) => b.la - a.la);   // [16.18] + numele de pe legitimație
-      return { status: 200, corp: { ok: true, lista: lista.sort((a, b) => a.la - b.la), cfg: await _legitCfg(env),
+      const pr = await getJSON(_urlShallow(env, 'proprietar.json')).catch(() => null) || {};   // [16.30] câte numere sunt în aplicație
+      return { status: 200, corp: { ok: true, lista: lista.sort((a, b) => a.la - b.la), cfg: await _legitCfg(env), cuNumar: Object.keys(pr).length,
         verificati: { total: vs.length, automat: vs.filter(x => x.de === 'automat').length, cine } } };
     }
     case 'legitPoza': {
