@@ -5673,6 +5673,8 @@ function _adm2Detaliu(c) {
     case 'stergeDepouDinBackup': return (Array.isArray(c.deps) ? c.deps : [c.dep]).join(', ');
     case 'anunt': case 'anuntEcran': return _txt(c.titlu || c.text || c.mesaj, 80);
     case 'mesajAdminCitit': return c.raspuns ? 'răspuns' : '';
+    case 'legitDecide': return String(c.decizie || '');   // [16.33] ok / alta / nu
+    case 'dispLegitDecide': return String(c.decizie || '');
     case 'indicatoriPropune': case 'indicatoriAproba': case 'indicatoriRespinge': case 'indicatoriAnuleaza':
       return String(c.dep || c.depou || c.bazaNume || '');
   }
@@ -5686,7 +5688,7 @@ function _adm2Detaliu(c) {
 // ══════════════════════════════════════════════════════════════
 const REZ_CALE = 'adminJetoane/_rezolvate', REZ_ZILE = 30;
 const REZ_ACTIUNI = new Set(['blocheazaTelefon', 'istUita', 'mutaColeg', 'aprobaNumar', 'respingeNumar', 'cerereRezolva', 'asteptareRezolva', 'nrCorect', 'blocheazaGrup', 'alerteNrRezolva', 'mesajAdminCitit', 'eroareRezolvata', 'convRezolvat',
-  'indicatoriAproba', 'indicatoriRespinge', 'raportOreInchide', 'trimiteGata']);
+  'indicatoriAproba', 'indicatoriRespinge', 'raportOreInchide', 'trimiteGata', 'legitDecide', 'dispLegitDecide']);   // [16.33] + legitimațiile
 const _rzT = (t, n) => String(t == null ? '' : t).replace(/\s+/g, ' ').trim().slice(0, n || 140);
 async function _rezContext(env, c) {
   const a = c.actiune, g = cale => getJSON(urlBroadcast(env, cale)).catch(() => null);
@@ -5748,6 +5750,23 @@ async function _rezContext(env, c) {
     if (a === 'raportOreInchide') return { fel: 'ok', nr, ce: `raport de ore ${c.corectat ? 'corectat' : 'închis'}${ids.length > 1 ? ' (' + ids.length + ')' : ''}`, citat: x ? _rzT(`L${x.linie || '?'} T${x.tur || '?'}${x.text ? ' — ' + x.text : ''}`, 120) : '' };
     return { fel: 'ok', nr, ce: `${x && x.tip === 'ind' ? 'indicatori trimiși' : 'foaie trimisă'} — marcat gata${ids.length > 1 ? ' (' + ids.length + ')' : ''}`, citat: x ? _rzT((x.bazaNume || x.baza || '') + (x.luna ? ' · ' + x.luna : ''), 80) : '' };
   }
+  // [16.33] 🪪 decizia pe poza legitimației (ce s-a citit pe card, citit înainte ca poza să se șteargă)
+  if (a === 'legitDecide') {
+    const nr = nrCurat(c.nr), d = String(c.decizie || ''); if (!nr) return null;
+    const ci = await g(`${LEGIT_AST}/${nr}/citit.json`) || {};
+    const citat = (Array.isArray(ci.numere) && ci.numere.length ? 'pe card: ' + ci.numere.slice(0, 4).join(', ') : 'pe card nu s-a citit niciun număr') + (ci.nume ? ' · ' + ci.nume : '');
+    if (d === 'ok') return { fel: 'ok', nr, ce: 'legitimație verificată din poză', citat: _rzT(citat, 100) };
+    if (d === 'alta') return { fel: 'alta', nr, ce: 'legitimație — i s-a cerut altă poză', citat: _rzT(citat, 100) };
+    if (d === 'nu') return { fel: 'nu', nr, ce: 'legitimație — poza nu era a lui, telefonul scos de pe număr', citat: _rzT(citat, 100) };
+    return null;
+  }
+  if (a === 'dispLegitDecide') {
+    const nr = nrCurat(c.nr), d = String(c.decizie || ''), dev = String(c.dev || '').replace(/[^a-zA-Z0-9-]/g, '').slice(0, 64);
+    if (!nr || !dev || d === 'vazut') return null;
+    const plat = String(await g(`${DISP_LEG}/${nr}/${dev}/plat.json`) || '');
+    const ce = { da: 'dispozitiv nou cu legitimația — aprobat', nu: 'dispozitiv nou cu legitimația — refuzat', scoate: 'dispozitiv intrat cu legitimația — scos de pe număr' }[d];
+    return ce ? { fel: d === 'da' ? 'ok' : 'nu', nr, ce, ...(plat ? { citat: _rzT(plat, 40) } : {}) } : null;
+  }
   return null;
 }
 async function _rezScrie(env, ctx, adm2) {
@@ -5766,7 +5785,7 @@ async function _rezLista(env) {
 }
 // Acțiuni care doar citesc: nu intră în jurnal.
 const ADM2_CITIRE = new Set(['telefoaneBlocate', 'verifica', 'cineSunt', 'jetoane', 'indicatoriLista', 'indicatoriMele', 'repStare', 'anunturiCitite',
-  'raportOreLista', 'raportOrePoza', 'trimiteriLista', 'trimiteFisier', 'repIncarcateLista', 'repIncarcatFisier', 'colegiNoi', 'eroriLista', 'mesajeAdminLista', 'convLista', 'convCiteste', 'convFisier',
+  'raportOreLista', 'raportOrePoza', 'legitLista', 'trimiteriLista', 'trimiteFisier', 'repIncarcateLista', 'repIncarcatFisier', 'colegiNoi', 'eroriLista', 'mesajeAdminLista', 'convLista', 'convCiteste', 'convFisier',
   'repartitori', 'programeLuni', 'asteptareLista', 'nrAprobate', 'statsToate', 'securitate', 'alerteNrLista', 'nrLegate', 'istTel', 'adminNotif', 'adminNotifProba', 'utilizatori', 'rezumatBaza', 'copiiBackup',
   'dispozitive', 'dispLegitLista', 'dispLegitPoza', 'arhive', 'agenda', 'toateDispozitivele', 'cauta', 'fisa', 'programBrut', 'blocati', 'depouriStraine', 'convStare', 'rezolvateLista', 'chatCine', 'rulareStare']);
 // Doar adminul principal.
