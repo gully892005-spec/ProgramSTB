@@ -7714,6 +7714,8 @@ async function admin(request, env) {
           await _fbPut(env, `${VERIF}/${nr}`, { la: Date.now(), de: String(cerere.de || 'admin').slice(0, 40), nota: 'legitimație verificată din poză (dispozitiv nou)' }).catch(() => {});
           await _legitCurataNr(env, nr, dev, String(cerere.de || 'admin')).catch(() => 0);
         }
+        // [16.36] numele scris de admin, de pe poză
+        if (cerere.nume) await _legitPuneNume(env, nr, cerere.nume, (x.citit && x.citit.nume) || '', String(cerere.de || 'admin')).catch(() => null);
       } else if (d === 'nu') await _fbPut(env, `${DISP_LEG}/${nr}/${dev}`, { refuz: Date.now() });   // dispozitivul vede „refuzat”
       else {
         if (d === 'scoate') {
