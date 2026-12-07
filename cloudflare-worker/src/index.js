@@ -4183,6 +4183,13 @@ async function _convRecupereazaCitite(env) {
   await _fbPut(env, 'adminJetoane/_convRecuperat1533', Date.now()).catch(() => {});
 }
 // Mesajele lui din „Scrie-i adminului” intră în fir, ca să se vadă de la ce a pornit.
+// [16.35] mesajele lui din „Scrie-i adminului” sunt deja în conversație: când adminul îi răspunde acolo
+// sau o marchează „Rezolvat”, dispar și din „De rezolvat” (apăreau de două ori și trebuiau închise de două ori)
+async function _convInchideMesajeAdmin(env, nr) {
+  const d = await getJSON(urlBroadcast(env, 'mesajeAdmin.json')).catch(() => null) || {};
+  for (const [id, x] of Object.entries(d))
+    if (x && !x.cerere && !x.ast && nrCurat(x.nr) === nr && x.text) await _fbPut(env, `mesajeAdmin/${id}`, null).catch(() => {});
+}
 async function _convAduMesajeAdmin(env, nr) {
   const d = await getJSON(urlBroadcast(env, 'mesajeAdmin.json')).catch(() => null) || {};
   for (const [id, x] of Object.entries(d)) {
@@ -6611,6 +6618,10 @@ async function admin(request, env) {
         const x = await getJSON(urlBroadcast(env, `mesajeAdmin/${id}.json`)).catch(() => null);
         if (x) await _convDinMesajAdmin(env, id, x).catch(() => {});   // [15.33] rămâne în conversație
         await _fbPut(env, `mesajeAdmin/${id}`, null).catch(() => {});
+        // [16.35] și în conversație e citit (altfel rămânea „răspuns nou” pentru același mesaj)
+        const nr = x && !x.cerere && !x.ast ? nrCurat(x.nr) : '';
+        if (nr) { const cA = Number(await getJSON(urlBroadcast(env, `${CONV}/${nr}/cititA.json`)).catch(() => 0)) || 0;
+          if ((Number(x.la) || 0) > cA) await _fbPut(env, `${CONV}/${nr}/cititA`, Number(x.la)).catch(() => {}); }
       }
       return { status: 200, corp: { ok: true } };
     }
@@ -6655,6 +6666,7 @@ async function admin(request, env) {
       const fis = fv ? await _convPuneFisier(env, nr, fv) : null;
       const m = await _convAdauga(env, nr, 'a', text, fis);
       await _fbPut(env, `${CONV}/${nr}/cititA`, Date.now()).catch(() => {});
+      await _convInchideMesajeAdmin(env, nr).catch(() => {});   // [16.35] i-a răspuns: mesajul lui nu mai e „de rezolvat”
       const telefoane = await _pushLa(env, nr, '✉️ Mesaj de la admin', (text || ('📎 ' + fis.nume)).slice(0, 140), 'conv', './?deschide=conv');   // [4.5]
       return { status: 200, corp: { ok: true, la: m.la, telefoane } };
     }
@@ -6674,6 +6686,7 @@ async function admin(request, env) {
     }
     case 'convRezolvat': {
       const nr = nrCurat(cerere.nr); if (nr) await _fbPut(env, `${CONV}/${nr}/cititA`, Date.now()).catch(() => {});
+      if (nr) await _convInchideMesajeAdmin(env, nr).catch(() => {});   // [16.35]
       return { status: 200, corp: { ok: true } };
     }
     case 'repartitorCodNou': {
