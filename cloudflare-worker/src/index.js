@@ -2915,14 +2915,38 @@ const LEGIT_VER_MIN = '16.30';
 function _legitObligatoriu(cfg) { return !!(cfg && cfg.termen && /^\d{4}-\d{2}-\d{2}$/.test(cfg.termen) && acumRo().data >= cfg.termen); }
 const _verMai = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); return (x[0] - y[0]) || ((x[1] || 0) - (y[1] || 0)); };
 function _legitPentru(cfg, nr) { return cfg && (cfg.stare === 'toti' || (cfg.stare === 'test' && cfg.testeri && cfg.testeri[nr])); }
+// [16.38] 👋 ZILE DE GRAȚIE PENTRU CEI NOI: cine intră prima dată în aplicație (numărul lui, nu telefonul) are câteva zile
+// să-și verifice legitimația, chiar dacă termenul general a trecut. Ziua primei intrări se ține minte o dată pentru totdeauna
+// (adminJetoane/_legitPrima/<nr>), ca schimbatul telefonului să nu dea zile din nou.
+const LEGIT_PRIMA = 'adminJetoane/_legitPrima';
+function _legitZileNoi(cfg) { const z = cfg && cfg.zileNoi !== undefined ? Number(cfg.zileNoi) : 3; return Number.isFinite(z) ? Math.max(0, Math.min(14, Math.round(z))) : 3; }   // nesetat = 3 zile
+const _dataRoDin = ts => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Bucharest', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ts));
+const _dataPlusZile = (d, z) => { const [a, l, n] = d.split('-').map(Number); return new Date(Date.UTC(a, l - 1, n) + z * 864e5).toISOString().slice(0, 10); };
+async function _legitTermenPers(env, cfg, nr) {
+  const t = cfg && cfg.termen && /^\d{4}-\d{2}-\d{2}$/.test(cfg.termen) ? cfg.termen : null;
+  const z = _legitZileNoi(cfg);
+  if (!t || !z) return { termen: t, nou: false };
+  let prima = Number(await getJSON(urlBroadcast(env, `${LEGIT_PRIMA}/${nr}.json`)).catch(() => 0)) || 0;
+  if (!prima) {   // prima dată: cel mai vechi telefon de pe număr
+    const { disp } = _normalizeaza(await getJSON(urlBroadcast(env, `proprietar/${nr}.json`)).catch(() => null));
+    const la = Object.values(disp).map(d => Number(d && (d.la || d.ultima)) || 0).filter(x => x > 0);
+    prima = la.length ? Math.min(...la) : Date.now();
+    await _fbPut(env, `${LEGIT_PRIMA}/${nr}`, prima).catch(() => {});
+  }
+  const t2 = _dataPlusZile(_dataRoDin(prima), z);
+  return t2 > t ? { termen: t2, nou: true, zile: z } : { termen: t, nou: false };
+}
 async function legitimatieTel(request, env) {
   const { e, c, nr, dev } = await _citesteCerereTel(request); if (e) return e;
   if (!(await _dispInregistrat(env, nr, dev))) return { status: 403, corp: { ok: false, eroare: 'Telefonul nu e înregistrat pe numărul ăsta.' } };
   const op = String(c.op || 'stare');
   const [cfg, v, ast, ref] = await Promise.all([_legitCfg(env), getJSON(urlBroadcast(env, `${VERIF}/${nr}.json`)).catch(() => null),
     getJSON(urlBroadcast(env, `${LEGIT_AST}/${nr}/la.json`)).catch(() => null), getJSON(urlBroadcast(env, `${LEGIT_REF}/${nr}.json`)).catch(() => null)]);
+  // [16.38] termenul LUI: cel general sau, dacă e nou în aplicație, ziua primei intrări + zilele de grație
+  const TP = _legitPentru(cfg, nr) && !(v && v.la) && cfg.termen ? await _legitTermenPers(env, cfg, nr).catch(() => ({ termen: cfg.termen, nou: false })) : { termen: (cfg && cfg.termen) || null, nou: false };
   const stare = () => ({ ok: true, activ: !!_legitPentru(cfg, nr), verificat: !!(v && v.la), asteapta: !!ast, refuz: ref && ref.motiv ? ref.motiv : null,
-    termen: (cfg && cfg.termen) || null, obligatoriu: !!_legitPentru(cfg, nr) && _legitObligatoriu(cfg) });   // [16.30]
+    termen: TP.termen || null, obligatoriu: !!_legitPentru(cfg, nr) && !!TP.termen && acumRo().data >= TP.termen,   // [16.30]
+    ...(TP.nou ? { nou: true, zileNoi: TP.zile } : {}) });
   if (op === 'stare') return { status: 200, corp: stare() };
   if (op === 'nume') {   // [16.18] colegul confirmă numele citit de pe legitimație
     if (!(v && v.la)) return { status: 403, corp: { ok: false, eroare: 'Întâi verifică legitimația.' } };
@@ -7623,8 +7647,12 @@ async function admin(request, env) {
         else if (/^\d{4}-\d{2}-\d{2}$/.test(String(cerere.termen))) cfg.termen = String(cerere.termen);
         else return { status: 400, corp: { ok: false, eroare: 'Data trebuie să fie AAAA-LL-ZZ' } };
       }
+      if (cerere.zileNoi !== undefined) {   // [16.38] zilele de grație pentru cei noi: 0–14
+        const z = Number(cerere.zileNoi); if (!Number.isInteger(z) || z < 0 || z > 14) return { status: 400, corp: { ok: false, eroare: 'Zilele trebuie să fie între 0 și 14' } };
+        cfg.zileNoi = z;
+      }
       if (Array.isArray(cerere.testeri)) { cfg.testeri = {}; cerere.testeri.map(nrCurat).filter(Boolean).slice(0, 300).forEach(n => cfg.testeri[n] = 1); }
-      if (cerere.stare !== undefined || Array.isArray(cerere.testeri) || cerere.termen !== undefined) { await _fbPut(env, LEGIT_CFG, cfg); _legitCfgMem = cfg; _legitCfgLa = Date.now(); }   // [16.29]
+      if (cerere.stare !== undefined || Array.isArray(cerere.testeri) || cerere.termen !== undefined || cerere.zileNoi !== undefined) { await _fbPut(env, LEGIT_CFG, cfg); _legitCfgMem = cfg; _legitCfgLa = Date.now(); }   // [16.29]
       return { status: 200, corp: { ok: true, cfg } };
     }
     case 'legitLista': {
