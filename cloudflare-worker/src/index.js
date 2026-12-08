@@ -5710,6 +5710,7 @@ function _adm2Detaliu(c) {
     case 'versiuneMinima': return c.min == null || c.min === '' ? 'oprită' : String(c.min);
     case 'cerereRezolva': return String(c.fa || '');
     case 'asteptareRezolva': return [c.nr, c.fa].filter(Boolean).join(' ');
+    case 'respingereAnuleaza': return String(c.nr || '');   // [16.45]
     case 'blocheazaGrup': return (Array.isArray(c.numere) ? c.numere : []).join(', ');
     case 'alerteNrRezolva': return String(c.fa || '');
     case 'nrCorect': return String(c.nr || '');
@@ -5731,7 +5732,7 @@ function _adm2Detaliu(c) {
 // ══════════════════════════════════════════════════════════════
 const REZ_CALE = 'adminJetoane/_rezolvate', REZ_ZILE = 30;
 const REZ_ACTIUNI = new Set(['blocheazaTelefon', 'istUita', 'mutaColeg', 'aprobaNumar', 'respingeNumar', 'cerereRezolva', 'asteptareRezolva', 'nrCorect', 'blocheazaGrup', 'alerteNrRezolva', 'mesajAdminCitit', 'eroareRezolvata', 'convRezolvat',
-  'indicatoriAproba', 'indicatoriRespinge', 'raportOreInchide', 'trimiteGata', 'legitDecide', 'dispLegitDecide']);   // [16.33] + legitimațiile
+  'indicatoriAproba', 'indicatoriRespinge', 'raportOreInchide', 'trimiteGata', 'legitDecide', 'dispLegitDecide', 'respingereAnuleaza']);   // [16.33] + legitimațiile · [16.45] + respingere anulată
 const _rzT = (t, n) => String(t == null ? '' : t).replace(/\s+/g, ' ').trim().slice(0, n || 140);
 async function _rezContext(env, c) {
   const a = c.actiune, g = cale => getJSON(urlBroadcast(env, cale)).catch(() => null);
@@ -5756,6 +5757,11 @@ async function _rezContext(env, c) {
     const de = { foaie: 'nu era pe foaie', schimb: 'alt schimb decât pe foaie', schimbari: 'prea multe numere schimbate' }[x.motiv] || '';
     if (c.fa === 'muta') return { fel: 'ok', nr, ce: `mutat la ${IND_NUME[c.dep] || c.dep}${c.baza ? ' · ' + c.baza : ''} și aprobat`, citat: [IND_NUME[x.dep] || x.dep, de].filter(Boolean).join(' · ') };
     return { fel: c.fa === 'aproba' ? 'ok' : 'nu', nr, ce: c.fa === 'aproba' ? 'număr în așteptare — aprobat' : 'număr în așteptare — respins', citat: [IND_NUME[x.dep] || x.dep, de].filter(Boolean).join(' · ') };
+  }
+  if (a === 'respingereAnuleaza') {   // [16.45]
+    const nr = nrCurat(c.nr), dev = String(c.dev || '').replace(/[^a-zA-Z0-9-]/g, '').slice(0, 64);
+    const x = nr && dev ? await g(`${AST}/${nr}/${dev}.json`) : null; if (!x || !x.respins) return null;
+    return { fel: 'ok', nr, ce: 'respingere anulată — telefonul poate încerca din nou numărul', citat: _rzT(x.plat || '', 30) };
   }
   if (a === 'istUita') return { fel: 'ok', nr: nrCurat(c.a) || '', ce: `urma ștearsă: ${nrCurat(c.b) || ''} încercat din greșeală pe același telefon` };   // [15.22]
   if (a === 'mutaColeg') return { fel: 'ok', nr: nrCurat(c.nr) || '', ce: `mutat de admin la ${IND_NUME[c.dep] || c.dep}${c.baza ? ' · ' + c.baza : ''} (după foaie)` };   // [15.15]
@@ -5830,7 +5836,7 @@ async function _rezLista(env) {
 const ADM2_CITIRE = new Set(['telefoaneBlocate', 'verifica', 'cineSunt', 'jetoane', 'indicatoriLista', 'indicatoriMele', 'repStare', 'anunturiCitite',
   'raportOreLista', 'raportOrePoza', 'legitLista', 'trimiteriLista', 'trimiteFisier', 'repIncarcateLista', 'repIncarcatFisier', 'colegiNoi', 'eroriLista', 'mesajeAdminLista', 'convLista', 'convCiteste', 'convFisier',
   'repartitori', 'programeLuni', 'asteptareLista', 'nrAprobate', 'statsToate', 'securitate', 'alerteNrLista', 'nrLegate', 'istTel', 'adminNotif', 'adminNotifProba', 'utilizatori', 'rezumatBaza', 'copiiBackup',
-  'dispozitive', 'dispLegitLista', 'dispLegitPoza', 'arhive', 'agenda', 'toateDispozitivele', 'cauta', 'fisa', 'programBrut', 'blocati', 'depouriStraine', 'convStare', 'rezolvateLista', 'chatCine', 'rulareStare']);
+  'dispozitive', 'dispLegitLista', 'dispLegitPoza', 'respinseLista', 'arhive', 'agenda', 'toateDispozitivele', 'cauta', 'fisa', 'programBrut', 'blocati', 'depouriStraine', 'convStare', 'rezolvateLista', 'chatCine', 'rulareStare']);
 // Doar adminul principal.
 const ADM2_INTERZIS = new Set(['adminiLista', 'adminNou', 'adminCodNou', 'adminTaie', 'adminOpriri', 'adminJurnal', 'stergeToateDispozitivele']);
 // Acțiuni care nu se pot face pe numărul unui admin.
@@ -6487,6 +6493,27 @@ async function admin(request, env) {
       } else if (cerere.fa === 'respinge') {
         await _fbPut(env, `${AST}/${nr}/${dev}/respins`, acum);
       } else return { status: 400, corp: { ok: false, eroare: 'Acțiune necunoscută' } };
+      return { status: 200, corp: { ok: true, nr } };
+    }
+    // [16.45] ⛔ telefoanele respinse pe un număr (în fișă) și „↺ Anulează respingerea”
+    case 'respinseLista': {
+      const nr = nrCurat(cerere.nr); if (!nr) return { status: 400, corp: { ok: false, eroare: 'Lipsește numărul.' } };
+      const toate = await getJSON(urlBroadcast(env, `${AST}/${nr}.json`)).catch(() => null) || {};
+      const lista = [];
+      for (const [dev, x] of Object.entries(toate).slice(0, 20)) {
+        if (!x || !x.respins) continue;
+        const bl = await _dispBlocat(env, dev).catch(() => null);
+        lista.push({ dev, la: Number(x.respins) || Number(x.la) || 0, plat: String(x.plat || ''), motiv: String(x.motiv || ''), nrBlocat: String(x.nrBlocat || ''), blocat: !!bl });
+      }
+      return { status: 200, corp: { ok: true, nr, lista: lista.sort((a, b) => b.la - a.la) } };
+    }
+    case 'respingereAnuleaza': {
+      const nr = nrCurat(cerere.nr), dev = String(cerere.dev || '').replace(/[^a-zA-Z0-9-]/g, '').slice(0, 64);
+      const a = nr && dev ? await getJSON(urlBroadcast(env, `${AST}/${nr}/${dev}.json`)).catch(() => null) : null;
+      if (!a || !a.respins) return { status: 404, corp: { ok: false, eroare: 'Telefonul nu mai e respins pe numărul ăsta.' } };
+      // telefonul nu intră pe număr: doar poate încerca din nou (legitimația sau aprobarea adminului)
+      await _fbPut(env, `${AST}/${nr}/${dev}`, null);
+      await _istTelNoteaza(env, nr, { fa: 'respinsAnulat', plat: String(a.plat || '').slice(0, 20), cine: String(cerere.de || (adm2 ? adm2.nr : 'admin')).slice(0, 40) });
       return { status: 200, corp: { ok: true, nr } };
     }
     // ── [15.07] cine schimbă numere ──
