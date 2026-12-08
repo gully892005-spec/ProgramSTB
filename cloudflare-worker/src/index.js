@@ -3153,11 +3153,18 @@ async function dispozitivTel(request, env) {
     if (!C || !C.h) return R({ ok: false, stare: 'fara' });
     const stergeCer = () => C.pt ? _fbPut(env, `${DISP_CER}/${nr}/${C.pt}`, null).catch(() => {}) : null;   // [16.26]
     if (acum > Number(C.exp)) { await _fbPut(env, `${DISP_COD}/${nr}`, null).catch(() => {}); await stergeCer(); return R({ ok: false, stare: 'expirat' }); }
+    // [16.39] 5 încercări pe cod, și când vin multe deodată: fiecare încercare își ia întâi un loc la rând în Firebase
+    // (POST → cheie nouă, în ordinea sosirii); doar primele 5 de la rând se verifică. Înainte, încercările trimise
+    // în același timp citeau toate „0 greșeli” și treceau toate, deci codul de 4 cifre se putea ghici.
+    const inc = await fetch(urlBroadcast(env, `${DISP_COD}/${nr}/inc.json`), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(acum) })
+      .then(r => r.ok ? r.json() : null).catch(() => null);
+    if (!inc || !inc.name) return R({ ok: false, eroare: 'Nu s-a putut verifica acum. Încearcă din nou.' }, 502);
+    const rand = Object.keys(await getJSON(_urlShallow(env, `${DISP_COD}/${nr}/inc.json`)).catch(() => null) || {}).sort();
+    const loc = rand.indexOf(inc.name);
+    if (loc < 0 || loc >= 5) { await _fbPut(env, `${DISP_COD}/${nr}`, null).catch(() => {}); await stergeCer(); return R({ ok: false, stare: 'anulat' }); }
     if (cod.length !== 4 || (await _dispCodH(nr, cod)) !== C.h) {
-      const g = (Number(C.gres) || 0) + 1;
-      if (g >= 5) { await _fbPut(env, `${DISP_COD}/${nr}`, null).catch(() => {}); await stergeCer(); return R({ ok: false, stare: 'anulat' }); }
-      await _fbPut(env, `${DISP_COD}/${nr}/gres`, g).catch(() => {});
-      return R({ ok: false, stare: 'gresit', raman: 5 - g });
+      if (loc >= 4) { await _fbPut(env, `${DISP_COD}/${nr}`, null).catch(() => {}); await stergeCer(); return R({ ok: false, stare: 'anulat' }); }
+      return R({ ok: false, stare: 'gresit', raman: 4 - loc });
     }
     await _fbPut(env, `${DISP_COD}/${nr}`, null);
     const a = await _dispAdauga(env, nr, dev, T, adresa, 'cod');
