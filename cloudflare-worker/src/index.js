@@ -5836,7 +5836,7 @@ async function _rezLista(env) {
 const ADM2_CITIRE = new Set(['telefoaneBlocate', 'verifica', 'cineSunt', 'jetoane', 'indicatoriLista', 'indicatoriMele', 'repStare', 'anunturiCitite',
   'raportOreLista', 'raportOrePoza', 'legitLista', 'trimiteriLista', 'trimiteFisier', 'repIncarcateLista', 'repIncarcatFisier', 'colegiNoi', 'eroriLista', 'mesajeAdminLista', 'convLista', 'convCiteste', 'convFisier',
   'repartitori', 'programeLuni', 'asteptareLista', 'nrAprobate', 'statsToate', 'securitate', 'alerteNrLista', 'nrLegate', 'istTel', 'adminNotif', 'adminNotifProba', 'utilizatori', 'rezumatBaza', 'copiiBackup',
-  'dispozitive', 'dispLegitLista', 'dispLegitPoza', 'respinseLista', 'arhive', 'agenda', 'toateDispozitivele', 'cauta', 'fisa', 'programBrut', 'blocati', 'depouriStraine', 'convStare', 'rezolvateLista', 'chatCine', 'rulareStare']);
+  'dispozitive', 'dispLegitLista', 'dispLegitPoza', 'respinseLista', 'respinseToate', 'arhive', 'agenda', 'toateDispozitivele', 'cauta', 'fisa', 'programBrut', 'blocati', 'depouriStraine', 'convStare', 'rezolvateLista', 'chatCine', 'rulareStare']);
 // Doar adminul principal.
 const ADM2_INTERZIS = new Set(['adminiLista', 'adminNou', 'adminCodNou', 'adminTaie', 'adminOpriri', 'adminJurnal', 'stergeToateDispozitivele']);
 // Acțiuni care nu se pot face pe numărul unui admin.
@@ -6506,6 +6506,19 @@ async function admin(request, env) {
         lista.push({ dev, la: Number(x.respins) || Number(x.la) || 0, plat: String(x.plat || ''), motiv: String(x.motiv || ''), nrBlocat: String(x.nrBlocat || ''), blocat: !!bl });
       }
       return { status: 200, corp: { ok: true, nr, lista: lista.sort((a, b) => b.la - a.la) } };
+    }
+    // [16.46] toate telefoanele respinse, pe toate numerele (Colegi → Unelte)
+    case 'respinseToate': {
+      const toate = await getJSON(urlBroadcast(env, `${AST}.json`)).catch(() => null) || {};
+      const lista = [];
+      for (const [nr, devs] of Object.entries(toate)) {
+        if (!devs || typeof devs !== 'object') continue;
+        for (const [dev, x] of Object.entries(devs)) if (x && x.respins) lista.push({ nr, dev, la: Number(x.respins) || Number(x.la) || 0, plat: String(x.plat || ''), motiv: String(x.motiv || ''), nrBlocat: String(x.nrBlocat || '') });
+      }
+      lista.sort((a, b) => b.la - a.la);
+      const L = lista.slice(0, 150);
+      await Promise.all(L.map(async x => { x.blocat = !!(await _dispBlocat(env, x.dev).catch(() => null)); }));
+      return { status: 200, corp: { ok: true, lista: L, total: lista.length } };
     }
     case 'respingereAnuleaza': {
       const nr = nrCurat(cerere.nr), dev = String(cerere.dev || '').replace(/[^a-zA-Z0-9-]/g, '').slice(0, 64);
