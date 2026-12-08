@@ -3006,6 +3006,11 @@ function _numeSeamana(a, b) {
   const A = t(a), B = t(b);
   return A.some(x => B.some(y => dist(x, y) <= 1));
 }
+// [16.40] câte alte dispozitive mai sunt pe număr (după ce a intrat): omul află că telefonul vechi e încă acolo
+async function _dispAlti(env, nr, dev) {
+  const { disp } = _normalizeaza(await getJSON(urlBroadcast(env, `proprietar/${nr}.json`)).catch(() => null));
+  return Object.keys(disp).filter(d => d !== dev).length;
+}
 async function _dispNouBlocat(env, nr, dev) {   // telefonul blocat / respins de admin, sau numărul blocat
   const [b, ast, bn] = await Promise.all([_dispBlocat(env, dev).catch(() => null), getJSON(urlBroadcast(env, `${AST}/${nr}/${dev}.json`)).catch(() => null),
     getJSON(urlBroadcast(env, `blocati/${nr}.json`)).catch(() => null)]);
@@ -3141,7 +3146,7 @@ async function dispozitivTel(request, env) {
   }
 
   // ── de pe dispozitivul nou ──
-  if (await _dispInregistrat(env, nr, dev)) return R({ ok: true, stare: 'intrat' });
+  if (await _dispInregistrat(env, nr, dev)) return R({ ok: true, stare: 'intrat', alti: await _dispAlti(env, nr, dev) });   // [16.40] + câte alte dispozitive are numărul
   if (await _dispNouBlocat(env, nr, dev)) return R({ ok: false, stare: 'blocat' });
   const T = _astCeTrimite(c, request), adresa = _adresaCerere(request);
   const plin = () => R({ ok: false, stare: 'plin', max: DISP_MAX });
@@ -3252,7 +3257,7 @@ async function dispozitivTel(request, env) {
         await _legitCurataNr(env, nr, dev).catch(() => 0);   // [16.31] numărul nu era verificat: cei de dinainte de pe el ies
       }
       if (!(v && v.numeCard) && _legitNumeBun(citit.nume)) await _legitPuneNume(env, nr, citit.nume, citit.nume, 'citit').catch(() => {});   // [16.24]
-      return R({ ok: true, stare: 'intrat' });
+      return R({ ok: true, stare: 'intrat', alti: await _dispAlti(env, nr, dev) });   // [16.40]
     }
     await _fbPut(env, `${DISP_LEG}/${nr}/${dev}`, rec);
     await _anuntaAdminii(env, '📱 Dispozitiv nou de verificat', `${nr} vrea să intre de pe alt telefon cu legitimația. Atinge ca s-o vezi.`, 'legit-disp', './?deschide=legit').catch(() => 0);   // [16.32]
