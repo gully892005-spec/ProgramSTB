@@ -48,3 +48,9 @@ Autobaza (`baza`) se află după turele existente în `db.json` → `autobuze._o
   "we": { } }
 ```
 Pentru indicatori temporari (doar la cererea autorului) se adaugă `"pana": "AAAA-LL-ZZ"`.
+
+## Pozele de sezon (antetul + ecranul „Alege tipul vehiculului”)
+- Se schimbă singure după lună: `SEZOANE` la începutul `index.html` (iarnă = decembrie–februarie). Anotimpul fără poze proprii folosește pozele de bază `Icons/banner-sus.jpg` și `Icons/fundal-alege-complet.jpg`.
+- Poze noi pentru un anotimp: `Icons/banner-sus-<sezon>.jpg` (~1200×404) și `Icons/fundal-alege-complet-<sezon>.jpg` (900×1350, raport 2:3).
+- La poza mare se măsoară ramele Tramvai / Autobuz (procente din înălțime și lățime) și se trec în `rame`, ca butoanele invizibile să cadă peste ele; benzile Susține / Radio / FB se pun sub rama Autobuz.
+- Proba: adresa cu `?sezon=vara` (sau `iarna`, `primavara`, `toamna`, `baza`).
