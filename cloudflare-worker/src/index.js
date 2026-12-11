@@ -2595,6 +2595,11 @@ const _astDispozitiv = (T, acum, adresa) => ({ la: acum, ultima: acum, ...(adres
 async function revendica(request, env) {
   const ctx = {};
   const r = await _revendica(request, env, ctx);
+  try {   // [16.56] răspunsurile adminului către telefonul în așteptare; după aprobare, discuția trece în conversație
+    const st = r && r.corp && r.corp.stare;
+    if (st === 'asteptare' && ctx.nrA) { const fir = await _astcFir(env, ctx.nrA, ctx.devA); if (fir.length) r.corp.fir = fir; }
+    else if ((st === 'al tau' || st === 'revendicat') && ctx.ast && ctx.nrA) await _astcMuta(env, ctx.nrA, ctx.devA);
+  } catch (e) {}
   try {
     if (ctx.IST && r && r.corp) {
       const st = r.corp.stare, s = (st === 'al tau' || st === 'revendicat') ? 'intrat' : st;
@@ -2612,6 +2617,7 @@ async function _revendica(request, env, ctx) {
   const nr  = nrCurat(c.nr);
   const dev = String(c.dev || '').replace(/[^a-zA-Z0-9-]/g, '').slice(0, 64);
   if (!nr || !dev) return { status: 400, corp: { ok: false, eroare: 'Lipsește numărul sau dispozitivul' } };
+  ctx.nrA = nr; ctx.devA = dev; ctx.ast = !!c.ast;   // [16.56]
 
   let brut = null;
   try {
@@ -4135,7 +4141,12 @@ async function mesajAdmin(request, env) {
   if (text.length < 3) return { status: 400, corp: { ok: false, eroare: 'Scrie mesajul.' } };
   if (!(await _limitaZi(env, 'mesaj', _ast1504 ? 'a' + dev.slice(0, 30) : nr, _ast1504 ? 3 : 5))) return { status: 429, corp: { ok: false, eroare: `Ai trimis deja ${_ast1504 ? 3 : 5} mesaje azi. Încearcă mâine.` } };
   const id = _id12();
-  const _ma = { nr, text, la: Date.now(), dep: _txt(c.dep, 20), v: _txt(c.v, 10), fel: ['problema', 'idee', 'altceva'].includes(c.fel) ? c.fel : 'altceva', ...(_ast1504 ? { ast: 1 } : {}) };
+  const _ma = { nr, text, la: Date.now(), dep: _txt(c.dep, 20), v: _txt(c.v, 10), fel: ['problema', 'idee', 'altceva'].includes(c.fel) ? c.fel : 'altceva', ...(_ast1504 ? { ast: 1, d: dev } : {}) };
+  if (_ast1504) {   // [16.56] firul cu telefonul în așteptare: un singur card la Rezolvă, cu toată discuția
+    await _astcAdauga(env, nr, dev, 'c', text).catch(() => {});
+    const vechi = await getJSON(urlBroadcast(env, 'mesajeAdmin.json')).catch(() => null) || {};
+    for (const [k, x] of Object.entries(vechi)) if (x && x.ast && x.d === dev && nrCurat(x.nr) === nr) await _fbPut(env, `mesajeAdmin/${k}`, null).catch(() => {});
+  }
   await _fbPut(env, `mesajeAdmin/${id}`, _ma);
   if (!_ast1504) await _convDinMesajAdmin(env, id, _ma).catch(() => {});   // [15.33] apare imediat și la Mesaje
   await _anuntaAdminii(env, '✉️ Mesaj de la ' + nr, text.slice(0, 120), 'mesaj-admin').catch(() => 0);
@@ -4202,6 +4213,57 @@ async function _convDinMesajAdmin(env, id, x) {
   const nouA = Number(await getJSON(urlBroadcast(env, `${CONV}/${nr}/nouA.json`)).catch(() => 0)) || 0;
   if (la > nouA) await _fbPut(env, `${CONV}/${nr}/nouA`, la).catch(() => {});
 }
+// ══ [16.56] CONVERSAȚIA CU TELEFONUL „ÎN AȘTEPTARE” ═══════════════════════
+// Cât numărul e în așteptare, discuția stă pe telefonul acela (nu în conversația numărului, pe care
+// o vede proprietarul). La aprobare trece toată în Mesaje → Conversație; la respingere se șterge.
+const ASTC = 'adminJetoane/_astConv', ASTC_ZILE = 30;
+async function _astcAdauga(env, nr, dev, de, t) {
+  if (!nr || !dev) return;
+  const la = Date.now();
+  await _fbPut(env, `${ASTC}/${nr}/${dev}/${de}${la}${_id12().slice(0, 4)}`, { de, t: _convText(t), la });
+}
+async function _astcFir(env, nr, dev) {
+  if (!nr || !dev) return [];
+  const d = await getJSON(urlBroadcast(env, `${ASTC}/${nr}/${dev}.json`)).catch(() => null) || {};
+  const prag = Date.now() - ASTC_ZILE * 864e5;
+  return Object.values(d).filter(x => x && x.t && Number(x.la) > prag).map(x => ({ de: x.de === 'a' ? 'a' : 'c', t: String(x.t), la: Number(x.la) })).sort((a, b) => a.la - b.la).slice(-40);
+}
+async function _astcMuta(env, nr, dev) {
+  const fir = await _astcFir(env, nr, dev);
+  if (fir.length) {
+    const cv = await _convIa(env, nr).catch(() => null), are = _convMesaje(cv);
+    let max = 0;
+    for (const m of fir) {
+      max = Math.max(max, m.la);
+      if (are.some(x => x.de === m.de && String(x.t || '').slice(0, 150) === m.t.slice(0, 150))) continue;   // era deja acolo
+      await _fbPut(env, `${CONV}/${nr}/m/as${m.la}${m.de}`, { de: m.de, t: m.t, la: m.la }).catch(() => {});
+    }
+    const g = async k => Number(await getJSON(urlBroadcast(env, `${CONV}/${nr}/${k}.json`)).catch(() => 0)) || 0;
+    for (const k of ['ultim', 'cititA', 'cititC']) if (max > await g(k)) await _fbPut(env, `${CONV}/${nr}/${k}`, max).catch(() => {});   // vechi = deja citite de amândoi
+  }
+  await _fbPut(env, `${ASTC}/${nr}/${dev}`, null).catch(() => {});
+  const d = await getJSON(urlBroadcast(env, 'mesajeAdmin.json')).catch(() => null) || {};   // cardurile lui de la Rezolvă nu mai sunt „în așteptare”
+  for (const [k, x] of Object.entries(d)) if (x && x.ast && x.d === dev && nrCurat(x.nr) === nr) await _fbPut(env, `mesajeAdmin/${k}`, null).catch(() => {});
+  return fir.length;
+}
+// [16.56] O singură dată: întrebările trimise din ecranul „în așteptare” de colegii aprobați între timp
+// (au rămas doar în „Rezolvate recent”) intră în conversațiile lor.
+async function _convRecupereazaAst(env) {
+  if (await getJSON(urlBroadcast(env, 'adminJetoane/_convRecuperat1656.json')).catch(() => true)) return;
+  const d = await getJSON(urlBroadcast(env, `${REZ_CALE}.json`)).catch(() => null) || {};
+  const aprobati = new Set(Object.values(d).filter(x => x && x.nr && /aprobat/.test(String(x.ce || '')) && !/respins/.test(String(x.ce || ''))).map(x => nrCurat(x.nr)));
+  for (const [id, x] of Object.entries(d)) {
+    if (!x || !x.nr || !x.citat || !/^mesaj/.test(String(x.ce || ''))) continue;
+    const nr = nrCurat(x.nr); if (!nr || !aprobati.has(nr)) continue;
+    const t = _convText(x.citat), cv = await _convIa(env, nr).catch(() => null);
+    if (_convMesaje(cv).some(m => m.de === 'c' && String(m.t || '').slice(0, 150) === t.slice(0, 150))) continue;
+    const la = Number(x.la) || Date.now();
+    await _fbPut(env, `${CONV}/${nr}/m/mr${String(id).replace(/[^a-z0-9]/gi, '').slice(0, 20)}`, { de: 'c', t, la }).catch(() => {});
+    const ult = Number(await getJSON(urlBroadcast(env, `${CONV}/${nr}/ultim.json`)).catch(() => 0)) || 0;
+    if (la > ult) await _fbPut(env, `${CONV}/${nr}/ultim`, la).catch(() => {});
+  }
+  await _fbPut(env, 'adminJetoane/_convRecuperat1656', Date.now()).catch(() => {});
+}
 // [15.33] O singură dată: mesajele citite înainte de 15.33 (au rămas doar în „Rezolvate recent”, 30 de zile) intră în conversații.
 async function _convRecupereazaCitite(env) {
   if (await getJSON(urlBroadcast(env, 'adminJetoane/_convRecuperat1533.json')).catch(() => true)) return;
@@ -4229,7 +4291,7 @@ async function _convInchideMesajeAdmin(env, nr) {
 async function _convAduMesajeAdmin(env, nr) {
   const d = await getJSON(urlBroadcast(env, 'mesajeAdmin.json')).catch(() => null) || {};
   for (const [id, x] of Object.entries(d)) {
-    if (!x || x.cerere || nrCurat(x.nr) !== nr || !x.text) continue;
+    if (!x || x.cerere || x.ast || nrCurat(x.nr) !== nr || !x.text) continue;   // [16.56] nu și cele din „în așteptare”
     await _fbPut(env, `${CONV}/${nr}/m/ma${String(id).replace(/[^a-z0-9]/g, '')}`, { de: 'c', t: _convText(x.text), la: Number(x.la) || Date.now() }).catch(() => {});
   }
 }
@@ -6416,7 +6478,9 @@ async function admin(request, env) {
     // ── [1.6] Mesaje de la colegi („Scrie-i adminului”) ──
     case 'mesajeAdminLista': {
       const d = await getJSON(urlBroadcast(env, 'mesajeAdmin.json')).catch(() => null) || {};
-      return { status: 200, corp: { ok: true, lista: Object.entries(d).map(([id, x]) => Object.assign({ id }, x)).sort((a, b) => b.la - a.la) } };
+      const lista = Object.entries(d).map(([id, x]) => Object.assign({ id }, x)).sort((a, b) => b.la - a.la);
+      await Promise.all(lista.filter(x => x.ast && x.d).map(async x => { x.fir = await _astcFir(env, nrCurat(x.nr), x.d).catch(() => []); }));   // [16.56]
+      return { status: 200, corp: { ok: true, lista } };
     }
     // ── [2.0] Rezolvarea dintr-o apăsare a unei cereri „număr ocupat” / „blocat” ──
     case 'cerereRezolva': {
@@ -6490,8 +6554,10 @@ async function admin(request, env) {
         await _fbPut(env, `proprietar/${nr}`, { locuri: Math.min(5, Math.max(locuri, Object.keys(disp).length)), disp });
         await _fbPut(env, `${NRA}/${nr}`, { la: acum, de: adm2 ? String(adm2.nr) : 'admin' });
         await _fbPut(env, `${AST}/${nr}/${dev}`, null);
+        await _astcMuta(env, nr, dev).catch(() => {});   // [16.56] discuția trece în conversația numărului
       } else if (cerere.fa === 'respinge') {
         await _fbPut(env, `${AST}/${nr}/${dev}/respins`, acum);
+        await _fbPut(env, `${ASTC}/${nr}/${dev}`, null).catch(() => {});   // [16.56] nu e el: discuția nu ajunge la proprietar
       } else return { status: 400, corp: { ok: false, eroare: 'Acțiune necunoscută' } };
       return { status: 200, corp: { ok: true, nr } };
     }
@@ -6688,6 +6754,26 @@ async function admin(request, env) {
       const d = await getJSON(urlBroadcast(env, `${NRA}.json`)).catch(() => null);
       return { status: 200, corp: { ok: true, numere: Object.keys(d || {}) } };
     }
+    // [16.56] răspunsul adminului către telefonul „în așteptare” (ajunge doar la telefonul acela)
+    case 'astRaspunde': {
+      const id = String(cerere.id || '').replace(/[^a-z0-9]/g, '').slice(0, 20), text = _convText(cerere.text);
+      if (!id || text.length < 1) return { status: 400, corp: { ok: false, eroare: 'Scrie răspunsul.' } };
+      const x = await getJSON(urlBroadcast(env, `mesajeAdmin/${id}.json`)).catch(() => null);
+      if (!x || !x.ast) return { status: 404, corp: { ok: false, eroare: 'Mesajul nu mai e aici.' } };
+      const nr = nrCurat(x.nr), dev = String(x.d || '');
+      if (!nr || !dev) return { status: 400, corp: { ok: false, eroare: 'Mesajul e trimis de o versiune mai veche a aplicației: nu știu pe ce telefon să-i răspund. Aprobă-l și scrie-i la Mesaje, sau respinge-l.' } };
+      if (await _dispInregistrat(env, nr, dev)) {   // între timp a fost aprobat: merge direct în conversație
+        await _astcMuta(env, nr, dev).catch(() => {});
+        await _convAdauga(env, nr, 'a', text);
+        await _fbPut(env, `${CONV}/${nr}/cititA`, Date.now()).catch(() => {});
+        await _pushLa(env, nr, '✉️ Mesaj de la admin', text.slice(0, 140), 'conv', './?deschide=conv').catch(() => 0);
+        return { status: 200, corp: { ok: true, aprobat: true } };
+      }
+      if (!(await getJSON(urlBroadcast(env, `${AST}/${nr}/${dev}.json`)).catch(() => null))) return { status: 404, corp: { ok: false, eroare: 'Telefonul nu mai e în așteptare pe ' + nr + '.' } };
+      await _astcAdauga(env, nr, dev, 'a', text);
+      await _fbPut(env, `mesajeAdmin/${id}/raspunsLa`, Date.now()).catch(() => {});
+      return { status: 200, corp: { ok: true, fir: await _astcFir(env, nr, dev) } };
+    }
     case 'mesajAdminCitit': {
       const id = String(cerere.id || '').replace(/[^a-z0-9]/g, '').slice(0, 20);
       if (id) {
@@ -6704,6 +6790,7 @@ async function admin(request, env) {
     // ── [3.8] Conversații private cu un coleg ──
     case 'convLista': {
       await _convRecupereazaCitite(env).catch(() => {});   // [15.33]
+      await _convRecupereazaAst(env).catch(() => {});   // [16.56]
       let d; try { d = await getJSON(urlBroadcast(env, `${CONV}.json`)); } catch (e) { return { status: 503, corp: { ok: false, eroare: 'Nu am putut citi conversațiile.' } }; }
       const prag = Date.now() - CONV_ZILE * 864e5, lista = [];
       for (const [nr, c] of Object.entries(d || {})) {
