@@ -2665,7 +2665,7 @@ async function _revendica(request, env, ctx) {
   let ast = null;
   if (nou1504) {
     ast = await getJSON(urlBroadcast(env, `${AST}/${nr}/${dev}.json`)).catch(() => null);
-    if (ast && ast.respins) return { status: 200, corp: { ok: false, stare: 'respins' } };
+    if (ast && ast.respins) return { status: 200, corp: { ok: false, stare: 'respins', ...(ast.mesaj ? { mesaj: String(ast.mesaj) } : {}) } };   // [16.60] + mesajul adminului
     // [15.07] telefonul blocat (sau unul identic, de pe aceeași conexiune) încearcă alt număr → așteaptă adminul
     const bl = await _blocatLegat(env, nr, dev, ctx.IST).catch(() => null);
     if (bl) {
@@ -2950,7 +2950,7 @@ async function legitimatieTel(request, env) {
     getJSON(urlBroadcast(env, `${LEGIT_AST}/${nr}/la.json`)).catch(() => null), getJSON(urlBroadcast(env, `${LEGIT_REF}/${nr}.json`)).catch(() => null)]);
   // [16.38] termenul LUI: cel general sau, dacă e nou în aplicație, ziua primei intrări + zilele de grație
   const TP = _legitPentru(cfg, nr) && !(v && v.la) && cfg.termen ? await _legitTermenPers(env, cfg, nr).catch(() => ({ termen: cfg.termen, nou: false })) : { termen: (cfg && cfg.termen) || null, nou: false };
-  const stare = () => ({ ok: true, activ: !!_legitPentru(cfg, nr), verificat: !!(v && v.la), asteapta: !!ast, refuz: ref && ref.motiv ? ref.motiv : null,
+  const stare = () => ({ ok: true, activ: !!_legitPentru(cfg, nr), verificat: !!(v && v.la), asteapta: !!ast, refuz: ref && ref.motiv ? ref.motiv : null, ...(ref && ref.mesaj ? { refuzMesaj: String(ref.mesaj) } : {}),   // [16.60]
     termen: TP.termen || null, obligatoriu: !!_legitPentru(cfg, nr) && !!TP.termen && acumRo().data >= TP.termen,   // [16.30]
     ...(TP.nou ? { nou: true, zileNoi: TP.zile } : {}) });
   if (op === 'stare') return { status: 200, corp: stare() };
@@ -7838,6 +7838,7 @@ async function admin(request, env) {
       const nr = nrCurat(cerere.nr); if (!nr) return { status: 400, corp: { ok: false, eroare: 'Lipsește numărul' } };
       const d = String(cerere.decizie || '');
       if (!['ok', 'alta', 'nu'].includes(d)) return { status: 400, corp: { ok: false, eroare: 'Decizie necunoscută' } };
+      const mesaj = d === 'ok' ? '' : _convText(cerere.mesaj).slice(0, 600);   // [16.60] mesajul adminului, îl vede colegul pe ecran
       // [16.31] telefonul care a trimis poza
       const [xa, pr] = await Promise.all([getJSON(urlBroadcast(env, `${LEGIT_AST}/${nr}.json`)).catch(() => null), getJSON(urlBroadcast(env, `proprietar/${nr}.json`)).catch(() => null)]);
       const { disp: Dp } = _normalizeaza(pr), devP = _legitDevDin(Dp, xa);
@@ -7848,7 +7849,7 @@ async function admin(request, env) {
         if (cerere.nume) await _legitPuneNume(env, nr, cerere.nume, cerere.numeCitit, String(cerere.de || 'admin'));   // [16.18] numele scris de admin
         if (!v0 && devP) scoase = await _legitCurataNr(env, nr, devP, String(cerere.de || 'admin')).catch(() => 0);   // [16.31] ceilalți, neverificați, ies
       }
-      else await _fbPut(env, `${LEGIT_REF}/${nr}`, { la: Date.now(), motiv: d });
+      else await _fbPut(env, `${LEGIT_REF}/${nr}`, { la: Date.now(), motiv: d, ...(mesaj ? { mesaj } : {}) });
       // [16.31] „🔒 Nu e el”: telefonul care a trimis poza iese de pe număr și nu mai poate intra singur pe el
       if (d === 'nu' && devP) {
         delete Dp[devP];
@@ -7858,7 +7859,7 @@ async function admin(request, env) {
         if (scos) {
           const acum = Date.now();
           await Promise.all([_fbPut(env, `scosi/${nr}/${devP}`, acum), _fbPut(env, `push/${nr}/subs/${devP}`, null),
-            _fbPut(env, `${AST}/${nr}/${devP}`, { la: acum, respins: acum, motiv: 'legitimatie' })].map(p => p.catch(() => {})));
+            _fbPut(env, `${AST}/${nr}/${devP}`, { la: acum, respins: acum, motiv: 'legitimatie', ...(mesaj ? { mesaj } : {}) })].map(p => p.catch(() => {})));
           await _istTelNoteaza(env, nr, { fa: 'legitNu', plat: String((xa && xa.plat) || '').slice(0, 20), cine: String(cerere.de || 'admin').slice(0, 40) });
         }
       }
