@@ -4328,6 +4328,13 @@ async function chatNumeLeaga(request, env) {
   if (request.method !== 'POST') return { status: 405, corp: { ok: false, eroare: 'Doar POST' } };
   let c; try { c = await request.json(); } catch (e) { return { status: 400, corp: { ok: false, eroare: 'JSON invalid' } }; }
   const nr = nrCurat(c.nr), dev = String(c.dev || '').replace(/[^a-zA-Z0-9-]/g, '').slice(0, 64);
+  // [16.61] telefonul și-a pierdut numele din chat (memorie ștearsă / cont de chat nou): i-l dăm înapoi,
+  // doar dacă telefonul e chiar înregistrat pe număr — așa nu mai e întrebat de fiecare dată
+  if (c.cere) {
+    if (!nr || !(await _dispInregistrat(env, nr, dev))) return { status: 200, corp: { ok: true, nume: '' } };
+    const v = await getJSON(urlBroadcast(env, `${CHATN}/${nr}.json`)).catch(() => null);
+    return { status: 200, corp: { ok: true, nume: (v && v.nume) ? String(v.nume).slice(0, 40) : '' } };
+  }
   const uid = String(c.uid || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 64);
   const nume = String(c.nume || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 40) || 'Anonim';   // [15.02] și cei fără nume
   if (!uid) return { status: 400, corp: { ok: false, eroare: 'Lipsesc date.' } };
