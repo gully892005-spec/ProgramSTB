@@ -3450,7 +3450,8 @@ async function istTelLista(env, nr) {
 //   eu   = numărul e înregistrat și pe telefonul cercetat
 //   peFoaie = e pe repartizarea depoului lui (luna asta sau trecută); null = nu știm depoul
 async function _nrProfil(env, n, hEu) {
-  const [pr, st] = await Promise.all([getJSON(urlBroadcast(env, `proprietar/${n}.json`)).catch(() => null), getJSON(urlBroadcast(env, `stats/${n}.json`)).catch(() => null)]);
+  const [pr, st, vf] = await Promise.all([getJSON(urlBroadcast(env, `proprietar/${n}.json`)).catch(() => null), getJSON(urlBroadcast(env, `stats/${n}.json`)).catch(() => null),
+    getJSON(urlBroadcast(env, `${VERIF}/${n}.json`)).catch(() => null)]);   // [16.57] + verificat cu legitimația
   const hs = await Promise.all(Object.keys(_normalizeaza(pr).disp).map(d => _dispAmprenta(d)));
   const alte = hs.filter(h => !hEu.has(h)).length, eu = hs.some(h => hEu.has(h));
   const dep = st && DEPOURI.includes(st.depot) ? st.depot : '';
@@ -3461,7 +3462,7 @@ async function _nrProfil(env, n, hEu) {
     const g = await Promise.all(deps.flatMap(d => luni.map(l => getJSON(urlBroadcast(env, `repartizare/${d}/${l}/lunara/${n}.json`)).catch(() => undefined))));
     peFoaie = g.some(v => v) ? true : (g.some(v => v === undefined) ? null : false);
   }
-  return { alte, eu, peFoaie };
+  return { alte, eu, peFoaie, ...(vf ? { verif: true } : {}) };
 }
 async function alerteNrLista(env) {
   const [d, bl] = await Promise.all([getJSON(urlBroadcast(env, 'alerteNr.json')).catch(() => undefined), citesteBlocati(env)]);
@@ -3475,14 +3476,32 @@ async function alerteNrLista(env) {
     const nouNr = numere.filter(x => !ok.includes(x.nr));
     const blocatNou = a.blocat && !a.blocat.ok ? { nr: a.blocat.nr, incearca: a.blocat.incearca, prin: a.blocat.prin, la: a.blocat.la } : null;
     if ((numere.length < 2 || !nouNr.length) && !blocatNou) continue;
-    lista.push({ id, la: a.la || 0, plat: a.plat || '', inst: !!a.inst, numere, blocat: blocatNou });
+    lista.push({ id, la: a.la || 0, plat: a.plat || '', inst: !!a.inst, numere, blocat: blocatNou, okNumere: ok });
   }
   lista.sort((x, y) => y.la - x.la);
+  // [16.57] „telefon identic” = același model + aceeași rețea (iPhone-urile de același model arată la fel, iar rețelele
+  // mobile pun mulți clienți pe aceeași adresă). Un număr legat doar așa, care are telefonul LUI pe număr, e alt om:
+  // nu mai e alertă. Rămân la Rezolvă doar telefoanele care chiar au folosit 2+ numere (sau numere doar încercate).
+  const cache = new Map();
+  const alteEu = async (n, hEu) => {
+    if (!cache.has(n)) cache.set(n, getJSON(urlBroadcast(env, `proprietar/${n}.json`)).catch(() => null).then(pr => Promise.all(Object.keys(_normalizeaza(pr).disp).map(d => _dispAmprenta(d)))));
+    const hs = await cache.get(n);
+    return { alte: hs.filter(h => !hEu.has(h)).length, eu: hs.some(h => hEu.has(h)) };
+  };
+  const toate = lista.slice(0, 40), reale = [], seamana = [];
+  await Promise.all(toate.map(a => Promise.all(a.numere.slice(0, 6).filter(x => x.prin === 'amp').map(async x => {
+    try { const r = await alteEu(x.nr, new Set([String(a.id).slice(1)])); x.seamana = r.alte > 0 && !r.eu; } catch (e) {}
+  }))));
+  for (const a of toate) {
+    const r = a.numere.filter(x => !x.seamana);
+    if (!a.blocat && a.numere.some(x => x.seamana) && (r.length < 2 || !r.some(x => !(a.okNumere || []).includes(x.nr)))) seamana.push(a); else reale.push(a);
+  }
   // [15.10] la primele 10: fiecare număr e al altui telefon? e pe foaie?
-  await Promise.all(lista.slice(0, 10).map(a => Promise.all(a.numere.slice(0, 6).map(async x => {
+  await Promise.all([...reale.slice(0, 10), ...seamana.slice(0, 5)].map(a => Promise.all(a.numere.slice(0, 6).map(async x => {
     try { Object.assign(x, await _nrProfil(env, x.nr, new Set([String(a.id).slice(1)]))); } catch (e) {}
   }))));
-  return lista.slice(0, 30);
+  const L = reale.slice(0, 30); L.seamana = seamana.slice(0, 20);
+  return L;
 }
 async function nrLegate(env, nr) {
   const chei = await getJSON(urlBroadcast(env, `istNr/${nr}.json`)).catch(() => null) || {};
@@ -6599,7 +6618,7 @@ async function admin(request, env) {
     case 'alerteNrLista': {
       const lista = await alerteNrLista(env);
       if (!lista) return { status: 503, corp: { ok: false, eroare: 'Nu am putut citi avertismentele.' } };
-      return { status: 200, corp: { ok: true, lista } };
+      return { status: 200, corp: { ok: true, lista, seamana: lista.seamana || [] } };   // [16.57]
     }
     case 'mutaColeg': {   // [15.15] adminul mută un coleg (deja aprobat) pe depoul / autobaza de pe foaie
       const nr = nrCurat(cerere.nr), dep = String(cerere.dep || '').toLowerCase();
