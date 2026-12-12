@@ -2910,10 +2910,13 @@ function _legitNumeFrumos(x) { return _legitNumeCurat(x).toLowerCase().replace(/
 const _legitNumeBun = x => { const w = _legitNumeCurat(x).split(/[ \-]+/).filter(t => t.length >= 2); return w.length >= 2 && w.join('').length >= 6; };
 async function _legitPuneNume(env, nr, nume, citit, de) {
   const n = _legitNumeFrumos(nume); if (n.length < 3) return null;
+  const vechi = de === 'citit' ? null : await getJSON(urlBroadcast(env, `${VERIF}/${nr}/numeCard.json`)).catch(() => null);   // [16.62] numele de dinainte (poate citit greșit)
   await _fbPatch(env, `${VERIF}/${nr}`, { numeCard: n, numeCitit: _legitNumeCurat(citit).slice(0, 60), numeDe: String(de || '').slice(0, 40), numeLa: Date.now() });
   if (de === 'citit') return n;   // [16.24] citit de aplicație, neconfirmat: nu intră în agendă
   const ag = await getJSON(urlBroadcast(env, `agenda/${nr}/nume.json`)).catch(() => null);
-  if (!ag) await _fbPatch(env, `agenda/${nr}`, { nume: n });
+  // [16.62] agenda se schimbă și când avea chiar numele greșit de pe legitimație; un nume scris altfel de admin rămâne
+  const _fn = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/g, '');
+  if (!ag || (vechi && _fn(ag) === _fn(vechi))) await _fbPatch(env, `agenda/${nr}`, { nume: n });
   return n;
 }
 // [16.30] termenul: de la data asta (ora României), cine are verificarea pornită și nu e verificat nu mai poate folosi aplicația
@@ -5807,6 +5810,7 @@ function _adm2Detaliu(c) {
     case 'mesajAdminCitit': return c.raspuns ? 'răspuns' : '';
     case 'legitDecide': return String(c.decizie || '');   // [16.33] ok / alta / nu
     case 'dispLegitDecide': return String(c.decizie || '');
+    case 'legitNume': return _txt(c.nume, 60);   // [16.62]
     case 'indicatoriPropune': case 'indicatoriAproba': case 'indicatoriRespinge': case 'indicatoriAnuleaza':
       return String(c.dep || c.depou || c.bazaNume || '');
   }
@@ -7899,6 +7903,8 @@ async function admin(request, env) {
       if (!nr || !dev || !['da', 'nu', 'vazut', 'scoate'].includes(d)) return { status: 400, corp: { ok: false, eroare: 'Cerere greșită' } };
       const x = await getJSON(urlBroadcast(env, `${DISP_LEG}/${nr}/${dev}.json`)).catch(() => null);
       if (!x) return { status: 404, corp: { ok: false, eroare: 'Nu mai e în listă' } };
+      const _pune = () => cerere.nume ? _legitPuneNume(env, nr, cerere.nume, (x.citit && x.citit.nume) || '', String(cerere.de || 'admin')).catch(() => null) : null;   // [16.36] numele scris de admin · [16.62] și la „Văzut, e bine”
+      if (d === 'vazut') await _pune();
       if (d === 'da') {
         const a = await _dispAdauga(env, nr, dev, { plat: x.plat || '', inst: !!x.inst, amp: x.amp || '', ip: x.ip || '' }, x.adresa || '', 'legitAdmin', true);
         if (!a.ok) return { status: 502, corp: { ok: false, eroare: a.eroare || 'Nu s-a putut salva' } };
@@ -7908,8 +7914,7 @@ async function admin(request, env) {
           await _fbPut(env, `${VERIF}/${nr}`, { la: Date.now(), de: String(cerere.de || 'admin').slice(0, 40), nota: 'legitimație verificată din poză (dispozitiv nou)' }).catch(() => {});
           await _legitCurataNr(env, nr, dev, String(cerere.de || 'admin')).catch(() => 0);
         }
-        // [16.36] numele scris de admin, de pe poză
-        if (cerere.nume) await _legitPuneNume(env, nr, cerere.nume, (x.citit && x.citit.nume) || '', String(cerere.de || 'admin')).catch(() => null);
+        await _pune();
       } else if (d === 'nu') await _fbPut(env, `${DISP_LEG}/${nr}/${dev}`, { refuz: Date.now() });   // dispozitivul vede „refuzat”
       else {
         if (d === 'scoate') {
@@ -7919,6 +7924,14 @@ async function admin(request, env) {
         await _fbPut(env, `${DISP_LEG}/${nr}/${dev}`, null);
       }
       return { status: 200, corp: { ok: true, nr, decizie: d } };
+    }
+    // [16.62] ✏️ adminul corectează numele de pe legitimație (citit greșit de aplicație)
+    case 'legitNume': {
+      const nr = nrCurat(cerere.nr); if (!nr) return { status: 400, corp: { ok: false, eroare: 'Lipsește numărul' } };
+      const v = await getJSON(urlBroadcast(env, `${VERIF}/${nr}.json`)).catch(() => null);
+      if (!(v && v.la)) return { status: 400, corp: { ok: false, eroare: 'Legitimația lui nu e verificată.' } };
+      const n = await _legitPuneNume(env, nr, cerere.nume, v.numeCitit || v.numeCard || '', String(cerere.de || 'admin'));
+      return n ? { status: 200, corp: { ok: true, nr, numeCard: n } } : { status: 400, corp: { ok: false, eroare: 'Scrie numele și prenumele.' } };
     }
     case 'verifLista': {
       const v = await getJSON(urlBroadcast(env, `${VERIF}.json`)).catch(() => null) || {};
@@ -8105,7 +8118,7 @@ async function admin(request, env) {
       return { status: 200, corp: { ok: true, nr,
         nume: (ag && ag.nume) || '', tel: (ag && ag.tel) || '',
         obs: (obs && obs.t) ? { t: String(obs.t), la: Number(obs.la) || 0 } : null,   // [15.25]
-        verif: (verif && verif.la) ? { la: Number(verif.la) || 0, de: String(verif.de || ''), nota: String(verif.nota || '') } : null,   // [16.10]
+        verif: (verif && verif.la) ? { la: Number(verif.la) || 0, de: String(verif.de || ''), nota: String(verif.nota || ''), numeCard: String(verif.numeCard || ''), numeDe: String(verif.numeDe || '') } : null,   // [16.62] + numele de pe legitimație   // [16.10]
         sters: (sters && sters.la) ? { la: Number(sters.la), dep: sters.dep || '', tel: sters.tel || '', nume: sters.nume || '', telefoane: Object.keys(sters.h || {}).length } : null,   // [15.26]
         chat: await getJSON(urlBroadcast(env, `${CHATN}/${nr}.json`)).catch(() => null),   // [4.2] numele din chat
         exista: !!(b || st || pu || prBrut || ag),
