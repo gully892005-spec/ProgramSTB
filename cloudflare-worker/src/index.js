@@ -1369,7 +1369,8 @@ export default {
   async scheduled(event, env, ctx) {
     // [4.3] dacă rularea crapă la jumătate, rămâne scris de ce (îl vezi în „De rezolvat”)
     ctx.waitUntil(_tbPoate(env).catch(() => {}));   // [15.23] traseele troleibuzelor, o dată la 7 zile
-    ctx.waitUntil(_stiriPoate(env).catch(() => {}));   // [16.2] știrile despre STB, o dată pe oră
+    // [16.65] știrile nu mai apar în aplicație: nu le mai căutăm o dată pe oră (rândul de mai jos, oprit)
+    // ctx.waitUntil(_stiriPoate(env).catch(() => {}));   // [16.2] știrile despre STB, o dată pe oră
     ctx.waitUntil(ruleaza(env, event && event.scheduledTime).catch(e => _fbPut(env, 'adminJetoane/_rulare', { la: Date.now(), crapat: String(e && e.message || e).slice(0, 200), erori: [] }).catch(() => {})));
   },
 
