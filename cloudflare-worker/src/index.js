@@ -2567,7 +2567,9 @@ async function _foaieVerifica(env, nr, dep, baza, sch) {
   const areFoaie = bus ? R.some(x => x.d === 'autobuze' && x.bz) : R.some(x => x.urcat);
   const schFoaie = [...new Set(R.map(x => Number(x.s)).filter(v => v === 1 || v === 2))];
   let stare = 'ok', motiv = '';
-  if (peFoaie) { if ((sch === 1 || sch === 2) && schFoaie.length && !schFoaie.includes(sch)) { stare = 'astept'; motiv = 'schimb'; } }
+  // [16.66] schimbul ales de om e cel adevărat (foile pot fi greșite, iar schimbul se schimbă de la o lună la alta):
+  // pe foaie, oricare schimb ar fi ales, numărul e primit — nu mai așteaptă adminul pentru „alt schimb decât pe foaie”
+  if (peFoaie) { /* ok */ }
   else if (areFoaie) { stare = 'astept'; motiv = 'foaie'; }
   else motiv = 'farafoaie';
   return { stare, motiv, peFoaie, areFoaie, schFoaie };
