@@ -8001,7 +8001,7 @@ function _ieAlegeData(d){
 }
 function _ieSalveazaCiorna(){
   // [2.2] prima modificare fără dată: îl anunțăm pe loc (nu abia la trimitere)
-  try{ if(!IE.valabilDin && !IE._avertizatData && _ieNrMod() > 0){ IE._avertizatData = true; setTimeout(() => { showFbToast('⚠ Nu uita: alege sus data de când intră în vigoare'); }, 300); } }catch(e){}
+  // [16.69] data nu se mai cere de la început: se alege la „Publică”
   try{ localStorage.setItem(_ieCiornaKey(IE.dep), JSON.stringify({ mod: IE.mod, valabilDin: IE.valabilDin, nota: IE.nota, linii: IE.linii || {}, t: Date.now() })); }catch(e){}
 }
 function _ieLinii(tab){
@@ -8063,17 +8063,31 @@ function indInchide(){
   document.getElementById('ind-editor')?.remove();
   document.getElementById('ind-tur')?.remove();
 }
+// [16.69] durata unui schimb, mic, sub ore: „8h30”
+function _ieDurMic(i, r, extra){
+  const d = _ieDur(i, r);
+  return d === null ? '' : `<div style="font-size:0.54rem;color:#64748b;font-weight:700;margin-top:1px;">${Math.floor(d / 60)}h${String(d % 60).padStart(2, '0')}${extra || ''}</div>`;
+}
+// [16.69] „Autobaza Alexandria” / „Depoul Dudești” / „Troleibuze”
+function _ieTitlu(){
+  if(IE.baza) return 'Autobaza ' + _autobazaNume(IE.baza);
+  if(IE.dep === 'troleibuze') return 'Troleibuze';
+  const n = DEPOT_NAMES[IE.dep] || IE.dep || ''; return /^Depoul/.test(n) ? n : 'Depoul ' + n;
+}
+function _ieTabScurt(t, n){ return { zl:'Zi lucru', we:'Weekend', s:'Sâmbătă', d:'Duminică' }[t] || n; }
 function _ieCel(v, sc){
   // o celulă: orele unui schimb (tram: v.s1/v.s2, autobuze: v['1']/v['2']/v['0'])
   if(!v) return '<span style="color:#334155">—</span>';
   if(IE.tip === 'tram'){
     const x = v['s' + sc]; if(!x || !x.i) return '<span style="color:#334155">—</span>';
     const din = sc === 1 ? (!isDepotS1(IE.dep) || !!x.d) : !!x.d;
-    return `<b>${x.i}–${x.r}</b>${x.c ? `<div style="font-size:0.52rem;color:#64748b;margin-top:1px;">${din ? '↧ acces ' : '⇄ schimb '}${esc(x.c)}</div>` : ''}`;
+    return `<b>${x.i}–${x.r}</b>${_ieDurMic(x.i, x.r)}${x.c ? `<div style="font-size:0.52rem;color:#64748b;margin-top:1px;">${din ? '↧ acces ' : '⇄ schimb '}${esc(x.c)}</div>` : ''}`;
   }
   const x = v[String(sc)] || (sc === 1 && v['0']);
   if(!x) return '<span style="color:#334155">—</span>';
-  return `<b>${x[0]}–${x[1]}</b>${sc === 1 && v['0'] && !v['1'] ? '<div style="font-size:0.52rem;color:#a78bfa;">🌙 noapte</div>' : ''}${sc === 2 && v.g2 ? '<div style="font-size:0.52rem;color:#f59e0b;">↧ iese din garaj</div>' : ''}`;
+  // [16.69] câte ore are schimbul (ca „sch 1 / sch 2” de pe foaie) și unde se face schimbul
+  const unde = sc === 2 ? (v.g2 ? ' · <span style="color:#f59e0b">din garaj</span>' : (v['1'] && v['1'][1] === x[0] ? ' · la capăt' : '')) : '';
+  return `<b>${x[0]}–${x[1]}</b>${_ieDurMic(x[0], x[1], unde)}${sc === 1 && v['0'] && !v['1'] ? '<div style="font-size:0.52rem;color:#a78bfa;">🌙 noapte</div>' : ''}`;
 }
 function _ieDeseneaza(){
   const ov = document.getElementById('ind-editor'); if(!ov) return;
@@ -8085,7 +8099,7 @@ function _ieDeseneaza(){
   const vizibile = cauta ? linii.filter(l => l.startsWith(cauta)) : linii;
   if(IE.linie && !linii.includes(IE.linie) && !(IE.linii || {})[IE.linie]) IE.linie = null;
   const nrPeLinie = l => { const m = _ieModTab(IE.tab); return [...Object.keys(m.set).filter(k => _ieStare(IE.tab, k)), ...Object.keys(m.del)].filter(k => _ieLinieDin(k) === l).length; };
-  const chip = l => `<button onclick="IE.linie='${escAttr(l)}';_ieDeseneaza()" style="position:relative;padding:7px 12px;border-radius:999px;border:1.5px solid ${IE.linie === l ? '#22d3a5' : '#1e2d47'};background:${IE.linie === l ? 'rgba(34,211,165,0.15)' : '#0f1626'};color:${IE.linie === l ? '#22d3a5' : '#cbd5e1'};font-size:0.72rem;font-weight:800;cursor:pointer;">${esc(linieAfis(l))}${nrPeLinie(l) ? `<span style="position:absolute;top:-5px;right:-4px;min-width:15px;height:15px;border-radius:8px;background:#f59e0b;color:#1a1204;font-size:0.5rem;line-height:15px;padding:0 3px;">${nrPeLinie(l)}</span>` : ''}</button>`;
+  const chip = l => `<button onclick="IE.linie='${escAttr(l)}';_ieDeseneaza()" style="position:relative;padding:8px 2px;border-radius:9px;border:1.5px solid ${IE.linie === l ? '#22d3a5' : '#1e2d47'};background:${IE.linie === l ? 'rgba(34,211,165,0.15)' : '#0f1626'};color:${IE.linie === l ? '#22d3a5' : '#cbd5e1'};font-size:0.72rem;font-weight:800;cursor:pointer;">${esc(linieAfis(l))}${nrPeLinie(l) ? `<span style="position:absolute;top:-5px;right:-4px;min-width:15px;height:15px;border-radius:8px;background:#f59e0b;color:#1a1204;font-size:0.5rem;line-height:15px;padding:0 3px;">${nrPeLinie(l)}</span>` : ''}</button>`;
   let rows = '';
   if(IE.linie){
     const chei = new Set();
@@ -8113,27 +8127,22 @@ function _ieDeseneaza(){
     }).join('') || '<div style="font-size:0.65rem;color:#64748b;padding:10px 0;">Niciun tur pe linia asta încă.</div>';
   }
   const nMod = _ieNrMod();
-  const tabBtn = (t, n) => `<button onclick="IE.tab='${t}';_ieDeseneaza()" style="flex:1;padding:10px 4px;border:none;border-bottom:2.5px solid ${IE.tab === t ? '#22d3a5' : 'transparent'};background:none;color:${IE.tab === t ? '#22d3a5' : '#64748b'};font-size:0.72rem;font-weight:800;cursor:pointer;">${n}${_ieNrMod(t) ? ` <span style="color:#f59e0b">· ${_ieNrMod(t)}</span>` : ''}</button>`;
+  const tabBtn = (t, n) => `<button onclick="IE.tab='${t}';_ieDeseneaza()" style="flex:1;padding:9px 2px;border:none;border-radius:8px;background:${IE.tab === t ? '#22d3a5' : 'none'};color:${IE.tab === t ? '#04261d' : '#94a3b8'};font-size:0.7rem;font-weight:900;cursor:pointer;">${_ieTabScurt(t, n)}${_ieNrMod(t) ? ` <span style="color:${IE.tab === t ? '#7c2d12' : '#f59e0b'}">· ${_ieNrMod(t)}</span>` : ''}</button>`;   // [16.69]
+  // [16.69] antet simplu: ‹ înapoi, numele depoului / autobazei, de când sunt cei de acum; zilele ca butoane lipite
   ov.innerHTML = `
-    <div style="padding:calc(10px + env(safe-area-inset-top,0px)) 14px 0;background:#0b1220;border-bottom:1px solid #1e2d47;">
+    <div style="padding:calc(10px + env(safe-area-inset-top,0px)) 14px 10px;background:#0b1220;border-bottom:1px solid #1e2d47;">
       <div style="display:flex;align-items:center;gap:10px;">
+        <button onclick="indInchide()" aria-label="Înapoi" style="width:36px;height:36px;flex-shrink:0;border-radius:50%;border:1px solid #334155;background:#111827;color:#cbd5e1;font-size:1.2rem;line-height:1;cursor:pointer;">‹</button>
         <div style="flex:1;min-width:0;">
-          <div style="font-family:'Bebas Neue',sans-serif;font-size:1.35rem;color:#22d3a5;letter-spacing:0.05em;line-height:1.1;">⏱ Indicatori de ore</div>
-          <div style="font-size:0.6rem;color:#94a3b8;">${esc((DEPOT_NAMES[IE.dep] || IE.dep).replace('Depoul ', ''))}${IE.baza ? ` · <b style="color:#f59e0b;">autobaza ${esc(_autobazaNume(IE.baza))}</b>` : ''}${valAcum ? ' · cei de acum valabili din ' + valAcum.split('-').reverse().join('.') : ''}</div>
+          <div style="font-size:1rem;font-weight:900;color:#e2e8f0;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(_ieTitlu())}</div>
+          <div style="font-size:0.6rem;color:#94a3b8;">${valAcum ? 'valabili din ' + valAcum.split('-').reverse().join('.') : 'indicatorii de acum'}</div>
         </div>
-        <button onclick="indInchide()" style="width:34px;height:34px;border-radius:50%;border:1px solid #334155;background:#111827;color:#94a3b8;font-size:1rem;cursor:pointer;">✕</button>
       </div>
-      <div style="display:flex;margin-top:8px;">${_ieTaburi().map(([t, n]) => tabBtn(t, n)).join('')}</div>
+      <div style="display:flex;gap:3px;margin-top:10px;background:#111827;border:1px solid #1e2d47;border-radius:11px;padding:3px;">${_ieTaburi().map(([t, n]) => tabBtn(t, n)).join('')}</div>
     </div>
     <div id="ie-scroll" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 14px 110px;">
-      <div id="ie-data-box" style="background:${!IE.valabilDin && nMod ? 'rgba(248,113,113,0.1)' : '#0f1626'};border:1.5px solid ${!IE.valabilDin && nMod ? '#f87171' : '#1e2d47'};border-radius:12px;padding:10px 12px;margin-bottom:12px;">
-        <div style="display:flex;align-items:center;gap:8px;">
-          <div style="flex:1;font-size:0.66rem;color:#cbd5e1;font-weight:700;">📅 Intră în vigoare din</div>
-          <button id="ie-data" onclick="_ieCalendar()" style="background:#111827;border:1.5px solid ${IE.valabilDin ? '#334155' : '#f59e0b'};border-radius:9px;padding:9px 12px;color:${IE.valabilDin ? '#e2e8f0' : '#fbbf24'};font-size:0.8rem;font-weight:800;cursor:pointer;min-width:120px;">${IE.valabilDin ? '📅 ' + IE.valabilDin.split('-').reverse().join('.') : 'Alege data ▾'}</button>
-        </div>
-        ${!IE.valabilDin && nMod ? `<div style="font-size:0.66rem;color:#fca5a5;font-weight:700;margin-top:7px;line-height:1.4;">⚠ Nu ai ales data de când intră în vigoare. Fără ea nu se pot trimite modificările.</div>` : ''}
-      </div>
-      ${IE.tip === 'ore' && IE.rol === 'admin' ? `<div style="display:flex;gap:8px;align-items:center;margin:-4px 0 12px;">
+      <!-- [16.69] data se alege la sfârșit, la „Publică” -->
+      ${IE.tip === 'ore' && IE.rol === 'admin' ? `<div style="display:flex;gap:8px;align-items:center;margin:0 0 12px;">
           <button onclick="document.getElementById('ie-pdf').click()" style="padding:9px 14px;border-radius:10px;border:1.5px solid rgba(96,165,250,0.6);background:rgba(96,165,250,0.08);color:#60a5fa;font-size:0.7rem;font-weight:900;cursor:pointer;">📄 Din PDF</button>
           <div style="flex:1;font-size:0.54rem;color:#64748b;line-height:1.4;">PDF-ul „Indicatori ore" din programul STB. Ce diferă intră în ciornă, ca să verifici.</div>
           <input type="file" id="ie-pdf" accept=".pdf,application/pdf,.json,application/json" style="display:none" onchange="_iePdf(this)"></div>` : ''}
@@ -8141,12 +8150,13 @@ function _ieDeseneaza(){
       ${IE.tip === 'ore' ? `<input id="ie-cauta" type="search" inputmode="numeric" placeholder="🔎 Caută linia (ex. 335)" value="${esc(IE.cauta)}" oninput="IE.cauta=this.value;_ieDeseneaza();setTimeout(()=>{const e=document.getElementById('ie-cauta');if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length);}},0)"
         style="width:100%;background:#111827;border:1px solid #1e2d47;border-radius:10px;padding:10px 12px;color:#e2e8f0;font-size:0.8rem;margin-bottom:8px;">` : ''}
       <div style="font-size:0.52rem;color:#64748b;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:6px;">Linia</div>
-      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px;margin-bottom:12px;">
         ${(IE.tip === 'ore' && !cauta && !IE.toate && vizibile.length > 40 ? vizibile.slice(0, 40) : vizibile).map(chip).join('')}
         ${IE.tip === 'ore' && !cauta && vizibile.length > 40 ? `<button onclick="IE.toate=!IE.toate;_ieDeseneaza()" style="padding:7px 12px;border-radius:999px;border:1.5px solid #334155;background:#111827;color:#94a3b8;font-size:0.66rem;font-weight:800;cursor:pointer;">${IE.toate ? '▴ Arată mai puține' : `▾ Arată toate liniile (încă ${vizibile.length - 40})`}</button>` : ''}
-        <button onclick="_ieLinieNoua()" style="padding:7px 12px;border-radius:999px;border:1.5px dashed #22c55e;background:none;color:#22c55e;font-size:0.68rem;font-weight:800;cursor:pointer;">＋ Linie nouă</button>
+        <button onclick="_ieLinieNoua()" style="grid-column:span 2;white-space:nowrap;padding:8px 6px;border-radius:9px;border:1.5px dashed #22c55e;background:none;color:#22c55e;font-size:0.68rem;font-weight:800;cursor:pointer;">＋ Linie nouă</button>
       </div>
       ${IE.linie ? `
+        <div style="display:flex;justify-content:space-between;align-items:baseline;margin:4px 0 8px;"><b style="font-size:0.95rem;color:#e2e8f0;">Linia ${esc(linieAfis(IE.linie))} · ${esc(_ieNumeTab(IE.tab).toLowerCase())}</b><span style="font-size:0.6rem;color:#64748b;">${rows ? ((n => n === 1 ? '1 tur' : n + ' ture')((rows.match(/_ieTur\('|_ieReadu\('/g) || []).length)) : ''}</span></div>
         <div style="display:grid;grid-template-columns:44px 1fr 1fr;gap:6px;padding:0 10px 5px;font-size:0.5rem;color:#64748b;text-transform:uppercase;letter-spacing:0.06em;font-weight:800;">
           <div>Tur</div><div>Schimbul 1</div><div>Schimbul 2</div></div>
         ${rows}
@@ -8156,7 +8166,7 @@ function _ieDeseneaza(){
     </div>
     <div style="position:absolute;left:0;right:0;bottom:0;padding:10px 14px calc(12px + env(safe-area-inset-bottom,0px));background:#0b1220;border-top:1px solid #1e2d47;display:flex;gap:8px;align-items:center;">
       <div style="flex:1;font-size:0.66rem;color:${nMod ? '#f59e0b' : '#64748b'};font-weight:700;">${nMod ? nMod + (nMod === 1 ? ' modificare' : ' modificări') : 'Nicio modificare încă'}</div>
-      <button ${nMod ? '' : 'disabled'} onclick="if(!IE.valabilDin){ showFbToast('⚠ Alege întâi data de când intră în vigoare'); document.getElementById('ie-scroll').scrollTop=0; _ieCalendar(); return; } IE.ecran='rezumat';_ieDeseneaza()" style="padding:12px 16px;border-radius:11px;border:none;background:${nMod ? 'linear-gradient(135deg,#22d3a5,#0d9488)' : '#1e2d47'};color:${nMod ? '#04211a' : '#475569'};font-size:0.78rem;font-weight:800;cursor:${nMod ? 'pointer' : 'default'};">Revizuiește ›</button>
+      <button ${nMod ? '' : 'disabled'} onclick="IE.ecran='rezumat';_ieDeseneaza()" style="padding:12px 16px;border-radius:11px;border:none;background:${nMod ? 'linear-gradient(135deg,#22d3a5,#0d9488)' : '#1e2d47'};color:${nMod ? '#04211a' : '#475569'};font-size:0.78rem;font-weight:800;cursor:${nMod ? 'pointer' : 'default'};">${IE.rol === 'admin' ? 'Publică ›' : 'Trimite ›'}</button>
     </div>`;
 }
 function _ieCelText(v){
@@ -8501,30 +8511,43 @@ function _ieHtmlDif(d, tab, baza){
 }
 function _ieRezumat(){
   const ov = document.getElementById('ind-editor'); if(!ov) return;
-  const dif = _ieTaburi().map(([t, n]) => [t, n, _ieListaDif(t)]);
+  // [16.69] doar zilele în care s-a schimbat ceva
+  const dif = _ieTaburi().map(([t, n]) => [t, n, _ieListaDif(t)]).filter(([t, n, d]) => d.sch.length + d.noi.length + d.scoase.length > 0);
   const cnt = d => `${d.sch.length} schimbate · ${d.noi.length} noi · ${d.scoase.length} scoase`;
   const admin = IE.rol === 'admin';
   ov.innerHTML = `
     <div style="padding:calc(10px + env(safe-area-inset-top,0px)) 14px 10px;background:#0b1220;border-bottom:1px solid #1e2d47;display:flex;align-items:center;gap:10px;">
       <button onclick="IE.ecran='tabel';_ieDeseneaza()" style="padding:8px 12px;border-radius:9px;border:1px solid #334155;background:none;color:#94a3b8;font-weight:800;">‹ Înapoi</button>
-      <div style="flex:1;font-family:'Bebas Neue',sans-serif;font-size:1.25rem;color:#22d3a5;">Verifică și trimite</div>
+      <div style="flex:1;min-width:0;"><div style="font-size:1rem;font-weight:900;color:#e2e8f0;">${admin ? 'Verifică și publică' : 'Verifică și trimite'}</div><div style="font-size:0.6rem;color:#94a3b8;">${esc(_ieTitlu())}</div></div>
     </div>
-    <div style="flex:1;overflow-y:auto;padding:14px 14px 30px;">
-      <div style="background:#0f1626;border:1px solid ${IE.valabilDin ? '#1e2d47' : '#f59e0b'};border-radius:12px;padding:12px;margin-bottom:12px;">
-        <div style="font-size:0.6rem;color:#94a3b8;margin-bottom:6px;">📅 ${esc((DEPOT_NAMES[IE.dep] || IE.dep))} — intră în vigoare din</div>
-        <input type="date" value="${IE.valabilDin}" ${!admin ? `min="${_ieAzi()}"` : ''} onchange="IE.valabilDin=this.value;_ieSalveazaCiorna();_ieRezumat()"
-          style="background:#111827;border:1px solid #1e2d47;border-radius:9px;padding:9px;color:#e2e8f0;font-size:0.85rem;">
-        <div style="font-size:0.56rem;color:#64748b;line-height:1.5;margin-top:6px;">Până în ziua asta rămân indicatorii de acum; de atunci încolo, cei noi. Zilele trecute nu se schimbă.</div>
-      </div>
+    <div id="ie-scroll" style="flex:1;overflow-y:auto;padding:14px 14px 30px;">
       ${dif.map(([t, n, d]) => `<div style="font-size:0.6rem;color:#22d3a5;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;">${n} · <span style="color:#94a3b8;text-transform:none;">${cnt(d)}</span></div>
       <div style="margin-bottom:12px;">${_ieHtmlDif(d, t)}</div>`).join('')}
+      ${_ieDeCandHtml()}
       <textarea id="ie-nota" rows="2" maxlength="300" placeholder="Notă (opțional) — ex: s-a schimbat linia 1 de la 5 octombrie" oninput="IE.nota=this.value;_ieSalveazaCiorna()"
         style="width:100%;background:#111827;border:1px solid #1e2d47;border-radius:10px;padding:10px;color:#e2e8f0;font-size:0.72rem;margin-bottom:10px;">${esc(IE.nota)}</textarea>
-      ${admin ? `<label style="display:flex;gap:7px;align-items:center;font-size:0.64rem;color:#cbd5e1;margin-bottom:10px;"><input type="checkbox" id="ie-anunta" checked> Anunță colegii de la depou (fereastră în aplicație)</label>` : ''}
+      ${admin ? `<label style="display:flex;gap:9px;align-items:center;justify-content:space-between;background:#111827;border:1px solid #1e2d47;border-radius:11px;padding:11px 12px;font-size:0.7rem;color:#e2e8f0;font-weight:700;margin-bottom:12px;">📣 Anunță colegii (fereastră în aplicație)<input type="checkbox" id="ie-anunta" checked style="width:20px;height:20px;accent-color:#22d3a5;flex-shrink:0;"></label>` : ''}
       <button id="ie-trimite" onclick="_ieTrimite()" style="width:100%;padding:14px;border-radius:12px;border:none;background:linear-gradient(135deg,#22d3a5,#0d9488);color:#04211a;font-size:0.86rem;font-weight:900;">${admin ? '✓ Publică indicatorii' : '📨 Trimite spre aprobare'}</button>
       <div id="ie-stare" style="font-size:0.64rem;text-align:center;margin-top:8px;line-height:1.5;color:#94a3b8;">${admin ? 'Intră direct, fără aprobare.' : 'Ajung la administrator; după ce îi aprobă, colegii îi primesc singuri în aplicație.'}</div>
       <button onclick="if(confirm('Ștergi toate modificările din ciornă?')){localStorage.removeItem(_ieCiornaKey(IE.dep));IE.mod=_ieModGol();IE.linii={};IE.ecran='tabel';_ieDeseneaza();}" style="width:100%;margin-top:16px;padding:10px;border-radius:10px;border:none;background:none;color:#64748b;font-size:0.64rem;">🗑 Renunță la toate modificările</button>
     </div>`;
+}
+// [16.69] „De când” cu butoane: mâine, luni, 1 al lunii viitoare, data din PDF, 📅 alta
+function _ieDeCandHtml(){
+  const isoD = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  const ZS = ['Dum','Lun','Mar','Mie','Joi','Vin','Sâm'];
+  const et = iso => { const [a, l, z] = iso.split('-').map(Number); return ZS[new Date(a, l - 1, z).getDay()] + ' ' + String(z).padStart(2, '0') + '.' + String(l).padStart(2, '0'); };
+  const d0 = new Date(), maine = isoD(new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + 1));
+  const luni = isoD(new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + ((8 - d0.getDay()) % 7 || 7)));
+  const prima = isoD(new Date(d0.getFullYear(), d0.getMonth() + 1, 1));
+  const opt = [[maine, 'Mâine']];
+  if(luni !== maine) opt.push([luni, et(luni)]);
+  if(![maine, luni].includes(prima)) opt.push([prima, et(prima)]);
+  if(IE.valabilDin && !opt.some(o => o[0] === IE.valabilDin)) opt.unshift([IE.valabilDin, et(IE.valabilDin)]);
+  const b = (iso, t) => { const on = IE.valabilDin === iso; return `<button onclick="_ieAlegeData('${iso}')" style="flex:1;min-width:0;padding:10px 2px;border-radius:10px;border:1.5px solid ${on ? '#22d3a5' : '#1e2d47'};background:${on ? 'rgba(34,211,165,0.12)' : '#111827'};color:${on ? '#22d3a5' : '#cbd5e1'};font-size:0.7rem;font-weight:900;cursor:pointer;white-space:nowrap;">${t}</button>`; };
+  return `<div style="font-size:0.6rem;color:#22d3a5;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;margin:4px 0 6px;">📅 De când</div>
+    <div style="display:flex;gap:6px;">${opt.slice(0, 3).map(([i, t]) => b(i, t)).join('')}<button onclick="_ieCalendar()" style="flex:1;min-width:0;padding:10px 2px;border-radius:10px;border:1.5px solid #1e2d47;background:#111827;color:#cbd5e1;font-size:0.7rem;font-weight:900;cursor:pointer;white-space:nowrap;">📅 Alta</button></div>
+    <div style="font-size:0.6rem;color:${IE.valabilDin ? '#94a3b8' : '#fbbf24'};line-height:1.5;margin:6px 0 12px;">${IE.valabilDin ? `Intră din <b style="color:#e2e8f0;">${IE.valabilDin.split('-').reverse().join('.')}</b> · definitivi, până la indicatorii următori. Zilele de dinainte rămân cum erau.` : '⚠ Alege ziua de când intră.'}</div>`;
 }
 function _iePachet(){
   const t = tab => { const m = _ieModTab(tab); const set = {}; Object.keys(m.set).forEach(k => { if(_ieStare(tab, k)) set[k] = m.set[k]; }); return { set, del: Object.keys(m.del) }; };
@@ -8725,16 +8748,87 @@ const _schTxt = x => x ? `${x.i}–${x.r}` : '—';
 const _ST = 'background:#111827;border:1px solid #1e2d47;border-radius:10px;padding:9px;color:#e2e8f0;font-size:0.72rem;';
 function _tabDep(dep, we, iso){ const db = _dbDepou(dep); if(!db) return {}; try{ return tabelZi(db, we, null, iso) || {}; }catch(e){ return (we ? db.we : db.zl) || {}; } }
 
+// [16.69] Fila e un singur drum: alegi tramvai / autobuz / troleibuz → apeși pe depou sau autobază →
+// în editor vezi și schimbi turele → „Publică” (abia acolo alegi data). „Liniile și turele” (toate
+// depourile odată) și tabelul cu turele de la două depouri stau acum sub „🔎 Caută un tur în toate”.
 function _htmlTabIndicatori(){
   return `
-    <button onclick="indNouDeschide()" style="width:100%;padding:13px;border-radius:12px;border:none;background:#22d3a5;color:#04261d;font-size:0.8rem;font-weight:900;margin-bottom:12px;">📥 Încarcă indicatori</button>
+    <button onclick="indNouDeschide()" style="width:100%;padding:13px;border-radius:12px;border:none;background:#22d3a5;color:#04261d;font-size:0.8rem;font-weight:900;">📥 Încarcă indicatori noi</button>
+    <div style="font-size:0.56rem;color:#64748b;text-align:center;margin:5px 0 12px;">PDF-ul „Indicatori ore” sau fișierul de la Claude</div>
     <div id="indt-reorg"></div>
-    ${_htmlCardLinii()}
-    ${_htmlCardIndicatori(true).replace('⏱ Indicatori de ore</div>', '✏️ Modifică de mână · istoric</div>')}`;
+    <div id="inda-corp"></div>
+    <div style="background:#0b0f1a;border:1px solid #1e2d47;border-radius:14px;padding:12px 14px;margin:12px 0;">
+      <div style="font-size:0.6rem;color:#94a3b8;text-transform:uppercase;letter-spacing:0.08em;font-weight:800;margin-bottom:6px;">📨 Trimise de responsabili · 🕘 istoric</div>
+      <div id="ind-admin-lista"></div>
+    </div>
+    <button onclick="INDT.toate=!INDT.toate;indAlegeDeseneaza()" style="width:100%;display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:12px;border:1px solid #1e2d47;background:#0b0f1a;color:#e2e8f0;font-size:0.72rem;font-weight:800;cursor:pointer;margin-bottom:10px;"><span>🔎 Caută un tur în toate depourile</span><span style="color:#64748b;">${INDT.toate ? '▴' : '›'}</span></button>
+    <div id="indt-toate"></div>`;
 }
 function indTabIncarca(){
-  indLiniiDeseneaza();
-  try{ adminIndLista().then(() => indReorgDeseneaza()); }catch(e){}
+  indAlegeDeseneaza();
+  try{ adminIndLista().then(() => { indReorgDeseneaza(); indAlegeDeseneaza(); }); }catch(e){}
+}
+// [16.69] turele trecute la două depouri (tramvai), azi — pentru rândul galben de pe cardul depoului
+function _indDubluri(){
+  const iso = _isoAzi(), pe = {}, out = {};
+  for(const dep of _TMP_DEP) for(const [k, v] of Object.entries(_tabDep(dep, false, iso))){ const c = _linieK(k, v) + '/' + _nrTur(k); (pe[c] = pe[c] || new Set()).add(dep); }
+  Object.values(pe).forEach(S => { if(S.size > 1) S.forEach(d => out[d] = (out[d] || 0) + 1); });
+  return out;
+}
+// [16.69] de când sunt indicatorii unui depou / unei autobaze: ultima modificare aprobată, altfel data din db.json
+function _indDeCand(dep, baza){
+  let best = '';
+  for(const p of (window._indListaAdmin || [])){
+    if(p.stare !== 'aprobat' || p.dep !== dep || (baza && p.baza !== baza) || !p.valabilDin) continue;
+    if(p.panaLa && p.panaLa !== '9999-12-31') continue;   // temporari: nu schimbă „de când”
+    if(String(p.valabilDin) <= _isoAzi() && String(p.valabilDin) > best) best = String(p.valabilDin);
+  }
+  if(best) return best;
+  const db = _dbDepou(dep) || {};
+  return (dep === 'autobuze' || dep === 'troleibuze') ? ((db._ore || {})._valabilDin || '') : (db._valabilDin || '');
+}
+function indAlegeDeseneaza(){
+  const box = document.getElementById('inda-corp'); if(!box) return;
+  if(!['tr','bu','tb'].includes(INDT.mod)) INDT.mod = 'tr';
+  const seg = (m, t) => `<button onclick="INDT.mod='${m}';INDT.fil='';_indtSalv();indAlegeDeseneaza()" style="flex:1;padding:9px 2px;border:none;border-radius:8px;background:${INDT.mod === m ? '#22d3a5' : 'none'};color:${INDT.mod === m ? '#04261d' : '#94a3b8'};font-size:0.7rem;font-weight:900;cursor:pointer;">${t}</button>`;
+  const card = (nume, cul, sub, warn, click) => `<button onclick="${click}" style="text-align:left;background:#111827;border:1px solid ${warn ? 'rgba(251,191,36,0.45)' : '#1e2d47'};border-radius:12px;padding:10px 11px;cursor:pointer;min-width:0;">
+      <div style="display:flex;align-items:center;gap:6px;font-size:0.76rem;font-weight:900;color:#e2e8f0;"><i style="width:9px;height:9px;border-radius:50%;background:${cul};flex-shrink:0;"></i><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(nume)}</span></div>
+      <div style="font-size:0.56rem;color:#64748b;margin-top:4px;line-height:1.4;">${sub}</div>
+      ${warn ? `<div style="font-size:0.56rem;color:#fbbf24;font-weight:800;margin-top:3px;line-height:1.35;">⚠ ${warn}</div>` : ''}</button>`;
+  const din = d => d ? 'din ' + d.split('-').reverse().join('.') : '';
+  let carduri = '', titlu = '';
+  if(INDT.mod === 'tr'){
+    titlu = 'Alege depoul';
+    const dub = _indDubluri(), iso = _isoAzi();
+    carduri = _TMP_DEP.map(dep => {
+      const T = _tabDep(dep, false, iso), nL = new Set(Object.entries(T).map(([k, v]) => _linieK(k, v))).size;
+      const n = dub[dep] || 0;
+      return card(_depN(dep), _IND_COL[dep] || '#94a3b8', `${nL} ${nL === 1 ? 'linie' : 'linii'} · ${din(_indDeCand(dep))}`, n ? `${n === 1 ? '1 tur e' : n + ' ture sunt'} și la alt depou` : '', `indDeschide('${dep}','admin')`);
+    }).join('');
+  } else if(INDT.mod === 'bu'){
+    titlu = 'Alege autobaza';
+    const O = ((_dbDepou('autobuze') || {})._ore) || {}, B = O._baza || {}, AB = _autobaze();
+    carduri = Object.keys(AB).sort((a, b) => String(AB[a]).localeCompare(String(AB[b]))).map(b => {
+      const L = new Set(); ['l','s','d'].forEach(t => Object.entries(B[t] || {}).forEach(([k, x]) => { if(x === b) L.add(String(k).split('/')[1]); }));
+      return card(AB[b] || b, _BAZA_COL[b] || '#f472b6', `${L.size ? L.size + ' ' + (L.size === 1 ? 'linie' : 'linii') : 'fără linii încă'}${_indDeCand('autobuze', b) ? ' · ' + din(_indDeCand('autobuze', b)) : ''}`, '', `indDeschide('autobuze','admin','${escAttr(b)}')`);
+    }).join('');
+  } else {
+    titlu = 'Troleibuze';
+    const O = ((_dbDepou('troleibuze') || {})._ore) || {}, L = new Set(); ['l','s','d'].forEach(t => Object.keys(O[t] || {}).forEach(k => L.add(String(k).split('/')[1])));
+    carduri = card('Troleibuze', '#22d3ee', `${L.size} linii${O._valabilDin ? ' · ' + din(O._valabilDin) : ''}`, '', `indDeschide('troleibuze','admin')`);
+  }
+  box.innerHTML = `
+    <div style="font-size:0.54rem;color:#64748b;text-transform:uppercase;letter-spacing:0.07em;font-weight:800;margin:0 0 6px;">Unde te uiți</div>
+    <div style="display:flex;gap:3px;background:#111827;border:1px solid #1e2d47;border-radius:11px;padding:3px;">${seg('tr', '🚋 Tramvai')}${seg('bu', '🚌 Autobuz')}${seg('tb', '🚎 Troleibuz')}</div>
+    <div style="font-size:0.54rem;color:#64748b;text-transform:uppercase;letter-spacing:0.07em;font-weight:800;margin:12px 0 6px;">${titlu}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">${carduri}</div>`;
+  // „Caută un tur în toate”: vechiul card cu toate liniile, doar la cerere
+  const t = document.getElementById('indt-toate');
+  if(t){
+    if(INDT.toate){ if(!document.getElementById('indt-card')){ t.innerHTML = _htmlCardLinii(); } INDT.rest = false; indLiniiDeseneaza(); }
+    else t.innerHTML = '';
+  }
+  const bt = t && t.previousElementSibling; if(bt && bt.lastElementChild) bt.lastElementChild.textContent = INDT.toate ? '▴' : '›';
 }
 
 // ── 🗂 LINIILE ȘI TURELE (tramvai / autobuz / troleibuz) ─────────
@@ -15468,7 +15562,7 @@ let DB_VICTORIA   = {zl:{},we:{}};
 let DB_LOADED = false;
 // ── Versiunea aplicației — se vede discret lângă titlu, ca să știi sigur
 // că rulează ultimul fișier urcat. Crește la fiecare index.html nou.
-const APP_VERSION = '16.68';   // [16.68] Mai rapidă: aplicația instalată pornește pe loc din copia indicatorilor (fișierul nou vine în spate); fonturile nu mai opresc afișarea; ~50 KB de cod nefolosit scos; pozele din ghid în fișiere separate. [16.67] Pontaj: mai multe blocări (și def. tehnice) în aceeași zi — „➕ Încă o blocare”, minutele se adună singure; la program se pune doar ce trece de retragere. [16.66] Schimbul ales de om contează: numărul de pe foaie nu mai stă „în așteptare” când schimbul ales e altul decât pe foaie (cei care așteaptă așa intră singuri). [16.65] Acasă: cardul „Știri despre STB” scos. [16.64] Radio: posturile mari întâi (după audiență), + Nostalgia Radio, steluța mai ușor de nimerit, ținut apăsat → meniu. [16.63] Statistici: la „Pe ce linii ai fost” apar și orele pe fiecare linie (17 zile / 135h 40m). [16.62] Legitimații: numele citit greșit se corectează (la „Dispozitiv nou” și din fișă); scrisul cardului căutat mai bine; fără „alt număr” fals. [16.61] Chat: numele nu mai e cerut la fiecare intrare (se ia înapoi după numărul de serviciu; memoria plină nu mai oprește salvarea). [16.60] Legitimații: la „Nu e el” și „Altă poză” adminul îi poate scrie colegului (motive gata scrise); mesajul apare pe telefonul lui. [16.59] chat: fundal cu desene subțiri STB; iarna fulgi, om de zăpadă, brad, cadou, tramvai cu căciulă. [16.58] pozele de sezon: iarnă (decembrie–februarie) în antet și pe ecranul „Alege tipul vehiculului”; se schimbă singure după lună. [16.57] „telefon identic” (același model + aceeași rețea) al altui om, cu telefonul lui, nu mai e alertă la Rezolvă: rând gri ascuns; în fișă „seamănă · alt om”. [16.56] Rezolvă: adminul îi răspunde colegului „în așteptare” (doar pe telefonul lui); după aprobare discuția trece la Mesaje. [16.55] Colegi → Numere verificate cu repartizarea ține cont de legitimație: cei cu 🪪 nu mai apar la „nu apar pe foaie” cu propuneri de alt număr (au listă separată, scurtă) și nici la „programul altcuiva”; 🪪 / „fără 🪪” lângă numere la dubluri și la depou greșit. · [16.54] Antet: butonul 👥 (programul colegilor) nu mai cade pe rândul 2 când Admin are bulină — rândul se strânge singur (fără cuvântul „Depou”, apoi fără 📍). · [16.53] Depoul / autobaza din antet arată ca un buton (📍 … ▾) și apare și în meniul ⋯: „📍 Schimbă depoul / autobaza” (cu unde ești acum). Colegii mutați la altă autobază nu găseau de unde se schimbă. · [16.52] Indicatori autobuze: turele de pe foaie care în aplicație sunt la altă autobază nu mai sunt doar „Sărite” — se văd cu orele de acum și cele de pe foaie, iar adminul le mută cu „↪ Mută-le la …” (în listă apar ca „mutat de la …”). · [16.51] Cererea „număr folosit” trimisă la admin se uită după 7 zile: o cerere veche rămasă în browser (ex. Chrome deschis din Facebook) nu mai ascunde „Scanează legitimația” și nu mai arată caseta mare „Telefonul tău își șterge datele”. · [16.50] Ziua cu detașare se poate modifica: „Intrat în depou la”, suplimentarul și orele schimbate de mână (start / sosire) se păstrează la Salvează (înainte se pierdeau); „Modifică orele manual” pornește de la orele detașării. · [16.49] Telefon cu număr pus, dar neînregistrat pe el (date șterse, deschis din alt loc): la deschidere, la notificări și la salvare apare ecranul „Telefonul nu mai e recunoscut” cu legitimația / cererea, în loc de eroarea „Telefonul nu e înregistrat pe numărul ăsta”. · [16.48] Depoul Colentina, linia 5: accesul e la Aeroport Băneasa (schimbul 1 la toate turele, zi de lucru și weekend, și schimbul 2 la turele care ies din depou). · [16.47] În fereastra zilei, butoanele ‹ › trec la ziua de dinainte / de după fără să închizi fereastra (și peste lună; calendarul din spate trece la luna zilei). Dacă ai schimbat ceva fără să salvezi, aplicația întreabă dacă salvezi. · [16.46] Colegi → Unelte: caseta „⛔ Telefoane respinse” cu toate telefoanele respinse pe toate numerele (numărul, telefonul, când, de ce, cu cine a fost confundat, dacă e și blocat), filtre după motiv și „↺ Anulează respingerea” / „Fișa” pe fiecare rând. · [16.45] În fișa numărului, caseta „⛔ Telefoane respinse”: ce telefon a fost respins pe număr, când și de ce, cu „↺ Anulează respingerea”. Telefonul nu intră singur, doar poate încerca din nou (legitimația sau aprobarea adminului). · [16.44] Legitimația STB cu logo verde (numărul scris cu verde lângă nume) se citește: aplicația caută separat cerneala verde, fără banda albastră a cardului; și când litera din nume trece peste prima cifră. · [16.43] Legitimația tocită, murdară sau cu soare pe ea se recunoaște mai ușor drept card: ajung și bucăți din scrisul ei („DUCATOR”, „GENERALA”, „AUTOBUZ”, „TRAMVAI”…), nu doar „CARD DE IDENTITATE” întreg. · [16.42] Legitimația pozată foarte de aproape (numărul albastru lipit de logo, pe cardul vechi RATB) se citește: aplicația desparte numărul de logo și de banda colorată și îl citește singur. Sfatul de la cameră spune acum să se vadă tot cardul. · [16.41] Legitimația veche RATB (numărul albastru-deschis sub logo) se citește: aplicația caută separat cerneala albastră și o înnegrește, ca logoul mai închis să nu „acopere” numărul. · [16.40] „Număr deja folosit”: întâi „🪪 Scanează legitimația” (mare), apoi „📱 Vreau încă un dispozitiv” (cod sau legitimație); avertismentul „își șterge datele” e un rând mic, care se deschide la atingere; după intrarea cu legitimația omul află că telefonul vechi e încă pe număr și unde îl scoate. · (notele mai vechi: în istoria din GitHub)
+const APP_VERSION = '16.69';   // [16.69] Indicatori de ore mai simpli: alegi depoul / autobaza din carduri și ești direct în ea; vezi și schimbi turele în același loc (cu orele fiecărui schimb, la capăt / din garaj); data și anunțul se aleg la „Publică”. [16.68] Mai rapidă: aplicația instalată pornește pe loc din copia indicatorilor (fișierul nou vine în spate); fonturile nu mai opresc afișarea; ~50 KB de cod nefolosit scos; pozele din ghid în fișiere separate. [16.67] Pontaj: mai multe blocări (și def. tehnice) în aceeași zi — „➕ Încă o blocare”, minutele se adună singure; la program se pune doar ce trece de retragere. [16.66] Schimbul ales de om contează: numărul de pe foaie nu mai stă „în așteptare” când schimbul ales e altul decât pe foaie (cei care așteaptă așa intră singuri). [16.65] Acasă: cardul „Știri despre STB” scos. [16.64] Radio: posturile mari întâi (după audiență), + Nostalgia Radio, steluța mai ușor de nimerit, ținut apăsat → meniu. [16.63] Statistici: la „Pe ce linii ai fost” apar și orele pe fiecare linie (17 zile / 135h 40m). [16.62] Legitimații: numele citit greșit se corectează (la „Dispozitiv nou” și din fișă); scrisul cardului căutat mai bine; fără „alt număr” fals. [16.61] Chat: numele nu mai e cerut la fiecare intrare (se ia înapoi după numărul de serviciu; memoria plină nu mai oprește salvarea). [16.60] Legitimații: la „Nu e el” și „Altă poză” adminul îi poate scrie colegului (motive gata scrise); mesajul apare pe telefonul lui. [16.59] chat: fundal cu desene subțiri STB; iarna fulgi, om de zăpadă, brad, cadou, tramvai cu căciulă. [16.58] pozele de sezon: iarnă (decembrie–februarie) în antet și pe ecranul „Alege tipul vehiculului”; se schimbă singure după lună. [16.57] „telefon identic” (același model + aceeași rețea) al altui om, cu telefonul lui, nu mai e alertă la Rezolvă: rând gri ascuns; în fișă „seamănă · alt om”. [16.56] Rezolvă: adminul îi răspunde colegului „în așteptare” (doar pe telefonul lui); după aprobare discuția trece la Mesaje. [16.55] Colegi → Numere verificate cu repartizarea ține cont de legitimație: cei cu 🪪 nu mai apar la „nu apar pe foaie” cu propuneri de alt număr (au listă separată, scurtă) și nici la „programul altcuiva”; 🪪 / „fără 🪪” lângă numere la dubluri și la depou greșit. · [16.54] Antet: butonul 👥 (programul colegilor) nu mai cade pe rândul 2 când Admin are bulină — rândul se strânge singur (fără cuvântul „Depou”, apoi fără 📍). · [16.53] Depoul / autobaza din antet arată ca un buton (📍 … ▾) și apare și în meniul ⋯: „📍 Schimbă depoul / autobaza” (cu unde ești acum). Colegii mutați la altă autobază nu găseau de unde se schimbă. · [16.52] Indicatori autobuze: turele de pe foaie care în aplicație sunt la altă autobază nu mai sunt doar „Sărite” — se văd cu orele de acum și cele de pe foaie, iar adminul le mută cu „↪ Mută-le la …” (în listă apar ca „mutat de la …”). · [16.51] Cererea „număr folosit” trimisă la admin se uită după 7 zile: o cerere veche rămasă în browser (ex. Chrome deschis din Facebook) nu mai ascunde „Scanează legitimația” și nu mai arată caseta mare „Telefonul tău își șterge datele”. · [16.50] Ziua cu detașare se poate modifica: „Intrat în depou la”, suplimentarul și orele schimbate de mână (start / sosire) se păstrează la Salvează (înainte se pierdeau); „Modifică orele manual” pornește de la orele detașării. · [16.49] Telefon cu număr pus, dar neînregistrat pe el (date șterse, deschis din alt loc): la deschidere, la notificări și la salvare apare ecranul „Telefonul nu mai e recunoscut” cu legitimația / cererea, în loc de eroarea „Telefonul nu e înregistrat pe numărul ăsta”. · [16.48] Depoul Colentina, linia 5: accesul e la Aeroport Băneasa (schimbul 1 la toate turele, zi de lucru și weekend, și schimbul 2 la turele care ies din depou). · [16.47] În fereastra zilei, butoanele ‹ › trec la ziua de dinainte / de după fără să închizi fereastra (și peste lună; calendarul din spate trece la luna zilei). Dacă ai schimbat ceva fără să salvezi, aplicația întreabă dacă salvezi. · [16.46] Colegi → Unelte: caseta „⛔ Telefoane respinse” cu toate telefoanele respinse pe toate numerele (numărul, telefonul, când, de ce, cu cine a fost confundat, dacă e și blocat), filtre după motiv și „↺ Anulează respingerea” / „Fișa” pe fiecare rând. · [16.45] În fișa numărului, caseta „⛔ Telefoane respinse”: ce telefon a fost respins pe număr, când și de ce, cu „↺ Anulează respingerea”. Telefonul nu intră singur, doar poate încerca din nou (legitimația sau aprobarea adminului). · [16.44] Legitimația STB cu logo verde (numărul scris cu verde lângă nume) se citește: aplicația caută separat cerneala verde, fără banda albastră a cardului; și când litera din nume trece peste prima cifră. · [16.43] Legitimația tocită, murdară sau cu soare pe ea se recunoaște mai ușor drept card: ajung și bucăți din scrisul ei („DUCATOR”, „GENERALA”, „AUTOBUZ”, „TRAMVAI”…), nu doar „CARD DE IDENTITATE” întreg. · [16.42] Legitimația pozată foarte de aproape (numărul albastru lipit de logo, pe cardul vechi RATB) se citește: aplicația desparte numărul de logo și de banda colorată și îl citește singur. Sfatul de la cameră spune acum să se vadă tot cardul. · [16.41] Legitimația veche RATB (numărul albastru-deschis sub logo) se citește: aplicația caută separat cerneala albastră și o înnegrește, ca logoul mai închis să nu „acopere” numărul. · [16.40] „Număr deja folosit”: întâi „🪪 Scanează legitimația” (mare), apoi „📱 Vreau încă un dispozitiv” (cod sau legitimație); avertismentul „își șterge datele” e un rând mic, care se deschide la atingere; după intrarea cu legitimația omul află că telefonul vechi e încă pe număr și unde îl scoate. · (notele mai vechi: în istoria din GitHub)
 // [3.0]   // [3.0] repartizarea urcată desfăcută pe autobaze, amintire pe autobaze, fără rândul vechi Troleibuze; [2.9] blocarea definitivă prinde și telefonul (și cu alt număr); [2.8] autobuze: fără „Ultimele ture” deasupra formularului; [2.7] verificare completă: securitate worker, ștergerea după 6 luni, copii offline, N117 salvat corect, Înapoi; [2.6] „unde lucrează” după repartizare și zilele din ultimele 2 luni, nu după marcajul telefonului; [2.5] zilele de pe alte depouri se pot șterge (fișă + listă pentru toți); [2.4] liniile de noapte: 517 se arată N117 peste tot, PDF „Bucureștii Noi” recunoscut corect; [2.3] admin 2: coleg cu acces la tot panoul, cu codul lui, jurnal, cod nou / taie accesul; [2.2] indicatori: calendar propriu pentru „intră în vigoare”, avertizare fără dată; [2.1] două feluri de blocare (număr greșit / definitiv), banda se plimbă și pe iPhone cu „Reducere mișcare”; [2.0] „Scrie-i adminului” la număr folosit / blocat, rezolvare dintr-o apăsare, fără numărul de telefon; [1.9] banda: „Scrie-i adminului” la apăsare; [1.8] pozele trimise la admin: rezoluție întreagă, una câte una; [1.7] confidențialitatea: butonul jos în meniul 💾, pagina mereu proaspătă; [1.6] confidențialitate, scrie-i adminului, erori raportate; [1.5] Statistici: totalul sus, depourile, colegi noi jos; [1.4] admin: casete care se strâng la loc, banda în Mesaje; [1.3] ✕ pe foile de jos (Trimite la admin, Ora de pe indicator); [1.2] banda de avertizare, trimite foaia la admin, colegi noi, FB pe poză, Susține pe Acasă; [1.1] de aici crește la fiecare livrare; [1.0] numerotare resetată din nou la cererea ei (după 11.47); [2.0] prima resetare, după 19.14
 // [v5.4] tab Acasă, anunțuri care rămân pe ecran, săptămâna strânsă, cardul lunii
 // [v5.5] ștergerea de pe telefon se face pe depouri, bifate de om
