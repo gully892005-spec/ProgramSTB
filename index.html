@@ -5940,6 +5940,7 @@ async function adminStergeUtilizator(nr, buton){
 let _repPachet = null;
 
 function adminRepAlege(input){
+  try{ _repUrcaDeschide(); }catch(e){}   // [16.70] caseta de urcare stă ascunsă până alegi o foaie
   const previz = document.getElementById('rep-previz');
   const btn = document.getElementById('rep-btn');
   const f = input && input.files && input.files[0];
@@ -6636,6 +6637,7 @@ function _repPdfUneste(a, b){
 }
 let _repPdfRez = null;
 async function repPdfAlege(f, alte){
+  try{ _repUrcaDeschide(); }catch(e){}   // [16.70]
   window._repSursa = f || null;   // [15.38]
   const previz = document.getElementById('rep-previz');
   const box = document.getElementById('rep-pdf-box');
@@ -7850,6 +7852,20 @@ function _htmlCardRepRol(){
       </div>`;
 }
 
+// [16.70] „🔎 Are repartizarea urcată?” — doar la admin, în Unelte (responsabilul ar vedea programul colegilor)
+function _htmlRepCauta(){
+  return `<div style="background:#0b0f1a;border:1px solid rgba(96,165,250,0.3);border-radius:14px;padding:14px;margin-bottom:7px;">
+          <div style="font-size:0.55rem;color:#475569;margin-bottom:8px;line-height:1.5;">Scrii numărul de serviciu și vezi, la toate depourile, dacă e pe foaia urcată și ce zile i se completează.</div>
+          <div style="display:flex;gap:6px;">
+            <input id="rep-caut-nr" inputmode="numeric" placeholder="nr. serviciu" onkeydown="if(event.key==='Enter')adminRepCauta()"
+              style="flex:1;min-width:0;padding:9px;border-radius:9px;background:#111827;color:#e2e8f0;border:1px solid #334155;font-size:0.72rem;">
+            <select id="rep-caut-luna" style="padding:9px 6px;border-radius:9px;background:#111827;color:#e2e8f0;border:1px solid #334155;font-size:0.66rem;"></select>
+            <button onclick="adminRepCauta()" style="padding:9px 14px;border-radius:9px;border:none;background:#60a5fa;color:#0b0f1a;font-size:0.7rem;font-weight:800;cursor:pointer;">Verifică</button>
+          </div>
+          <div id="rep-caut-rez" style="margin-top:9px;font-size:0.6rem;color:#94a3b8;line-height:1.5;"></div>
+        </div>`;
+}
+
 // [v11.13] Cardul „Repartizarea lunii" — același în panoul de admin și în
 // panoul responsabilului de repartizare (care nu are voie să șteargă luna).
 function _htmlCardRepartizare(cuStergere){
@@ -7873,18 +7889,6 @@ ${cuStergere ? `        <label style="display:flex;align-items:center;gap:7px;ma
           <span>Șterge întâi tot ce e pe luna asta la depoul din fișier</span>
         </label>` : ''}
 
-        <!-- [v11.5] VERIFICĂ UN NUMĂR — [v11.33] doar adminul: responsabilul ar vedea programul colegilor -->
-        ${cuStergere ? `<div style="border-top:1px solid #1e2d47;margin-top:14px;padding-top:12px;">
-          <div style="font-size:0.6rem;color:#60a5fa;text-transform:uppercase;letter-spacing:0.08em;font-weight:800;margin-bottom:4px;">🔎 Are repartizarea urcată?</div>
-          <div style="font-size:0.55rem;color:#475569;margin-bottom:8px;line-height:1.5;">Scrii numărul de serviciu și vezi, la toate depourile, dacă e pe foaia urcată și ce zile i se completează.</div>
-          <div style="display:flex;gap:6px;">
-            <input id="rep-caut-nr" inputmode="numeric" placeholder="nr. serviciu" onkeydown="if(event.key==='Enter')adminRepCauta()"
-              style="flex:1;min-width:0;padding:9px;border-radius:9px;background:#111827;color:#e2e8f0;border:1px solid #334155;font-size:0.72rem;">
-            <select id="rep-caut-luna" style="padding:9px 6px;border-radius:9px;background:#111827;color:#e2e8f0;border:1px solid #334155;font-size:0.66rem;"></select>
-            <button onclick="adminRepCauta()" style="padding:9px 14px;border-radius:9px;border:none;background:#60a5fa;color:#0b0f1a;font-size:0.7rem;font-weight:800;cursor:pointer;">Verifică</button>
-          </div>
-          <div id="rep-caut-rez" style="margin-top:9px;font-size:0.6rem;color:#94a3b8;line-height:1.5;"></div>
-        </div>` : ''}
       </div>`;
 }
 
@@ -9772,7 +9776,7 @@ async function adminDeRezolvat(opt){
   { const noi = ((tr && tr.lista) || []).filter(x => !x.descarcat && !x.gata);   // [15.38] cele „Gata” rămân păstrate
     if(noi.length){ const loc = [...new Set(noi.map(x => x.bazaNume || x.baza))];
       it.push(rand('📥', `<b style="color:#e2e8f0;">${noi.length} ${noi.length === 1 ? 'foaie trimisă' : 'foi trimise'} de colegi</b>`, esc(loc.slice(0, 3).join(', ') + (loc.length > 3 ? '…' : '')),
-        bt('#60a5fa', false, 'Vezi ›', "_admTab('rep');_admPliatComuta('primite',true);setTimeout(()=>document.getElementById('adm-primite')?.scrollIntoView({behavior:'smooth',block:'start'}),400)"))); } }
+        bt('#60a5fa', false, 'Vezi ›', "_admTab('rep');setTimeout(()=>document.getElementById('rep-randuri')?.scrollIntoView({behavior:'smooth',block:'start'}),400)"))); } }
   if(rs && rs.stare){
     const lipsa = Object.entries(rs.stare).filter(([d, v]) => !(v[lunaUrm] && v[lunaUrm].urcat)).map(([d]) => d)
       .filter(d => d !== 'troleibuze')
@@ -10224,8 +10228,6 @@ function _repBazeNumara(lunara, luna){
   }
   return { baze, nerec };
 }
-window._repBazeDesc = (() => { try{ return localStorage.getItem('stb_rep_baze_desc') === '1'; }catch(e){ return false; } })();
-function adminRepBazeComuta(){ window._repBazeDesc = !window._repBazeDesc; try{ localStorage.setItem('stb_rep_baze_desc', window._repBazeDesc ? '1' : '0'); }catch(e){} adminRepStare(); }
 async function _repBazeLuna(luna, urcat){
   window._repBazeCache = window._repBazeCache || {};
   const ck = luna + '|' + (urcat || 0);
@@ -10237,80 +10239,241 @@ async function _repBazeLuna(luna, urcat){
     return (window._repBazeCache[ck] = _repBazeNumara(lunara || {}, luna));
   }catch(e){ return null; }
 }
-// [15.33] ‹ › răsfoiește lunile trecute (câte două); 0 = luna curentă + următoarea
+// [16.70] ── Fila Repartiz.: totul pe depouri și autobaze, pe luna aleasă ──
+// Trei surse puse laolaltă: ce e urcat (repStare + autobazele din foaie), ce au trimis colegii (trimiteriLista)
+// și fișierele păstrate (repIncarcateLista). Fiecare depou / autobază are un rând:
+// ✓ urcată (verde) · 📥 primită, de urcat (galben) · ✕ lipsă (roșu). Apeși pe rând → tot ce ține de el în luna aleasă.
+window._RP = window._RP || {};
+window._repDesc = window._repDesc || {};
+function _repLuni(){ const off = window._repOff || 0, a = new Date(); return [_lunaIso(new Date(a.getFullYear(), a.getMonth() - off, 1)), _lunaIso(new Date(a.getFullYear(), a.getMonth() - off + 1, 1))]; }
+function _repLunaSel(){
+  if(window._repSel !== 0 && window._repSel !== 1) window._repSel = new Date().getDate() >= 20 ? 1 : 0;   // de pe 20: luna următoare
+  return _repLuni()[window._repSel];
+}
+function adminRepLunaAlege(k){ window._repSel = k; _repDeseneaza(); }
+function _repRandComuta(k){ window._repDesc[k] = !window._repDesc[k]; _repDeseneaza(); }
+// trimiterea unui coleg → rândul ei („d:giurgiu” / „b:berceni”); '' = nu se știe (nume scris de mână)
+function _repUnitate(x){
+  const b = String(x.baza || '');
+  if(b.startsWith('bus_')) return 'b:' + b.slice(4);
+  return _DEP_TRAM.includes(b) ? 'd:' + b : '';
+}
+// fișierul urcat → rândurile lui (o foaie de autobuze poate avea mai multe autobaze)
+function _repIncUnitati(x){
+  if(_DEP_TRAM.includes(x.depou)) return ['d:' + x.depou];
+  if((x.depou === 'autobuze' || x.depou === 'troleibuze') && Array.isArray(x.baze)) return x.baze.map(b => 'b:' + b);
+  return [];
+}
 function adminRepLuni(pas){
   window._repOff = pas === 0 ? 0 : Math.max(0, (window._repOff || 0) + pas);
-  const box = document.getElementById('adm-repstare'); if(box) box.style.opacity = '0.5';
+  if(window._repOff) window._repSel = 1;
+  _repDeseneaza();
+  const box = document.getElementById('adm-repstare'); if(box) box.style.opacity = '0.55';
   adminRepStare().finally(() => { const b = document.getElementById('adm-repstare'); if(b) b.style.opacity = ''; });
 }
 async function adminRepStare(){
-  const box = document.getElementById('adm-repstare'); if(!box) return;
-  const _off = window._repOff || 0, _azi = new Date();
-  const l1 = _lunaIso(new Date(_azi.getFullYear(), _azi.getMonth() - _off, 1)), l2 = _lunaIso(new Date(_azi.getFullYear(), _azi.getMonth() - _off + 1, 1));
-  const _lunaAn = iso => _lunaNume(iso) + (String(iso).slice(0, 4) !== String(_azi.getFullYear()) ? ' ' + String(iso).slice(0, 4) : '');
+  if(!document.getElementById('adm-repstare')) return;
+  const [l1, l2] = _repLuni();
   try{
     const r = await adminCerere({ actiune:'repStare', luni:[l1, l2] });
-    const st = r.stare || {};
-    // [3.0] autobazele, pe ambele luni
-    const A = st.autobuze || {};
+    const st = r.stare || {}, A = st.autobuze || {};
     const [b1, b2] = await Promise.all([_repBazeLuna(l1, (A[l1] || {}).urcat), _repBazeLuna(l2, (A[l2] || {}).urcat)]);
-    const BZ = { [l1]: b1, [l2]: b2 };
-    const numeB = _autobaze();
-    const toateB = Object.keys(numeB);
-    window._repBazeLipsa2 = b2 ? toateB.filter(b => !(b2.baze[b] > 0)) : null;
-    const zz = t => { const d = new Date(t); return String(d.getDate()).padStart(2,'0') + '.' + String(d.getMonth()+1).padStart(2,'0'); };
-    const celB = (b, l) => {
-      const x = BZ[l]; const n = x ? (x.baze[b] || 0) : 0;
-      if(!x) return '<span style="color:#64748b;">?</span>';
-      if(n > 0){ const rec = ((A[l] || {}).baze || {})[b];   // data se știe doar pentru foile urcate de la 3.0 încoace
-        return `<span style="color:#22c55e;font-weight:800;">✓${rec && rec.urcat ? ' ' + zz(rec.urcat) : ''}</span><div style="font-size:0.5rem;color:#475569;">${n}</div>`; }
-      return l === l1 ? '<span style="color:#f87171;font-weight:800;">✕ lipsă</span>' : '<span style="color:#f59e0b;font-weight:800;">—</span>';
-    };
-    const celA = (l) => {
-      const x = BZ[l], v = A[l] || {};
-      if(!v.urcat) return null;
-      const cate = x ? toateB.filter(b => x.baze[b] > 0).length : null;
-      return `<span style="color:#22c55e;font-weight:800;">✓ ${cate === null ? zz(v.urcat) : cate + ' din ' + toateB.length}</span><div style="font-size:0.5rem;color:#475569;">${v.n === 1 ? '1 om' : v.n + ' oameni'}</div>`;
-    };
-    const randBaze = window._repBazeDesc ? toateB.map(b => `<tr style="border-top:1px solid #1e2d47;background:rgba(96,165,250,0.05);"><td style="padding:6px 2px 6px 14px;color:#cbd5e1;font-size:0.6rem;">${esc(numeB[b])}${_AUTOBAZE_TROL.includes(b) ? ' <span style="font-size:0.46rem;color:#a78bfa;border:1px solid #a78bfa;border-radius:5px;padding:0 3px;">troleibuz</span>' : ''}</td><td style="text-align:center;padding:4px 2px;">${celB(b, l1)}</td><td style="text-align:center;padding:4px 2px;">${celB(b, l2)}</td></tr>`).join('')
-      + `<tr style="border-top:1px solid #1e2d47;background:rgba(96,165,250,0.05);"><td style="padding:6px 2px 6px 14px;color:#64748b;font-size:0.56rem;">nerecunoscuți</td><td style="text-align:center;color:#64748b;font-size:0.6rem;">${b1 && b1.nerec ? b1.nerec : '—'}</td><td style="text-align:center;color:#64748b;font-size:0.6rem;">${b2 && b2.nerec ? b2.nerec : '—'}</td></tr>` : '';
-    const cel = (v, l) => {
-      const x = v[l] || {};
-      if(x.urcat){ const d = new Date(x.urcat); return `<span title="${esc(String(x.urcatDe || ''))}" style="color:#22c55e;font-weight:800;">✓ ${String(d.getDate()).padStart(2,'0')}.${String(d.getMonth()+1).padStart(2,'0')}</span><div style="font-size:0.5rem;color:#475569;">${x.n === 1 ? '1 om' : x.n + ' oameni'}${x.urcatDe && x.urcatDe !== 'admin' ? ' · ' + esc(String(x.urcatDe)) : ''}</div>`; }
-      return l === l1 ? '<span style="color:#f87171;font-weight:800;">✕ lipsă</span>' : '<span style="color:#f59e0b;font-weight:800;">—</span>';
-    };
-    const dep = Object.keys(st).filter(d => d !== 'troleibuze');   // [3.0] troleibuzele stau la Autobuze
-    const lipsa2 = dep.filter(d => !(st[d][l2] && st[d][l2].urcat));
-    window._repLipsa2 = lipsa2;
-    const nBazeLipsa = (window._repBazeLipsa2 || []).length;
-    const nLipsa = lipsa2.filter(d => d !== 'autobuze').length + (st.autobuze && st.autobuze[l2] && st.autobuze[l2].urcat ? nBazeLipsa : (lipsa2.includes('autobuze') ? toateB.length : 0));
-    const am = (r.amintit || {})[l2];
-    // [15.33] totalul lunii: oamenii de pe toate foile urcate (depouri + autobuze/troleibuze)
-    const totL = l => Object.keys(st).reduce((a, d) => a + ((st[d][l] && st[d][l].urcat) ? (Number(st[d][l].n) || 0) : 0), 0);
-    const depUrcate = l => dep.filter(d => d !== 'autobuze' && st[d][l] && st[d][l].urcat).length;
-    const navBt = (t, on, dis) => `<button ${dis ? 'disabled' : ''} onclick="${on}" style="padding:6px 11px;border-radius:9px;border:1px solid #334155;background:${dis ? 'transparent' : '#111827'};color:${dis ? '#334155' : '#cbd5e1'};font-size:0.62rem;font-weight:800;cursor:${dis ? 'default' : 'pointer'};">${t}</button>`;
-    box.innerHTML = _admCorp(
-      `<div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">
-        ${navBt('‹ Lunile trecute', 'adminRepLuni(2)', false)}
-        <div style="flex:1;text-align:center;font-size:0.6rem;color:${_off ? '#fbbf24' : '#64748b'};font-weight:700;">${_off ? _lunaAn(l1) + ' – ' + _lunaAn(l2) : 'luna asta și următoarea'}</div>
-        ${navBt('›', 'adminRepLuni(-2)', !_off)}${_off ? navBt('Acum', 'adminRepLuni(0)', false) : ''}
-      </div>
-      <table style="width:100%;border-collapse:collapse;font-size:0.64rem;">
-        <tr><th style="text-align:left;color:#64748b;font-size:0.52rem;padding:5px 2px;text-transform:uppercase;">Depou</th><th style="color:#64748b;font-size:0.52rem;text-transform:uppercase;">${_lunaAn(l1)}</th><th style="color:#64748b;font-size:0.52rem;text-transform:uppercase;">${_lunaAn(l2)}</th></tr>
-        ${dep.map(d => d === 'autobuze'
-          ? `<tr style="border-top:1px solid #1e2d47;cursor:pointer;" onclick="adminRepBazeComuta()"><td style="padding:7px 2px;color:#e2e8f0;font-weight:800;">${esc(_depNumeScurt(d))} <span style="color:#60a5fa;">${window._repBazeDesc ? '▴' : '▾'}</span></td><td style="text-align:center;padding:5px 2px;">${celA(l1) || cel(st[d], l1)}</td><td style="text-align:center;padding:5px 2px;">${celA(l2) || cel(st[d], l2)}</td></tr>${randBaze}`
-          : `<tr style="border-top:1px solid #1e2d47;"><td style="padding:7px 2px;color:#e2e8f0;">${esc(_depNumeScurt(d))}</td><td style="text-align:center;padding:5px 2px;">${cel(st[d], l1)}</td><td style="text-align:center;padding:5px 2px;">${cel(st[d], l2)}</td></tr>`).join('')}
-        <tr style="border-top:2px solid #334155;background:rgba(34,211,165,0.06);"><td style="padding:9px 2px;color:#22d3a5;font-weight:900;text-transform:uppercase;font-size:0.6rem;letter-spacing:0.05em;">Total</td>
-          ${[l1, l2].map(l => `<td style="text-align:center;padding:7px 2px;"><div style="font-family:'Bebas Neue',sans-serif;font-size:1.15rem;line-height:1;color:${totL(l) ? '#22d3a5' : '#475569'};">${totL(l)}</div><div style="font-size:0.5rem;color:#64748b;">oameni · ${depUrcate(l)} depouri${BZ[l] ? ' + ' + toateB.filter(b => BZ[l].baze[b] > 0).length + ' autobaze' : ''}</div></td>`).join('')}</tr>
-      </table>
-      ${_off ? '' : nLipsa ? `<button onclick="adminRepAminteste(window._repLipsa2,'${l2}',window._repBazeLipsa2)" style="margin-top:10px;width:100%;padding:10px;border-radius:10px;border:none;background:#f59e0b;color:#1a1204;font-size:0.68rem;font-weight:900;cursor:pointer;">🔔 Amintește acum celor fără foaia pe ${_lunaNume(l2)} (${nLipsa})</button>` : `<div style="font-size:0.6rem;color:#22c55e;margin-top:10px;">✓ Toate foile pe ${_lunaNume(l2)} sunt urcate.</div>`}
-      ${_off ? '' : `<label style="display:flex;gap:7px;align-items:center;font-size:0.6rem;color:#cbd5e1;margin-top:10px;"><input type="checkbox" ${r.amintireOprita ? '' : 'checked'} onchange="adminRepAmintireAuto(this.checked)"> Amintire automată pe 28 ale lunii, la ora 10</label>`}
-      ${am && !_off ? `<div style="font-size:0.54rem;color:#475569;margin-top:4px;">Pe ${_lunaNume(l2)} s-a trimis deja: ${am.oameni || 0} responsabili anunțați.</div>` : ''}
-      ${_off ? '' : '<div style="font-size:0.52rem;color:#475569;margin-top:6px;line-height:1.45;">Amintirea ajunge doar la responsabilii cu cod (drept de repartizare) care au notificările pornite.</div>'}`);
+    if(_repLuni()[0] !== l1) return;   // între timp s-a ales altă lună
+    Object.assign(window._RP, { luni:[l1, l2], st, r, BZ:{ [l1]: b1, [l2]: b2 }, eroare:'' });
   }catch(e){
     const m = String(e && e.message || e);
-    box.innerHTML = _admCorp( `<div style="font-size:0.6rem;color:${/necunoscut/i.test(m) ? '#f59e0b' : '#f87171'};">${/necunoscut/i.test(m) ? 'Worker-ul din Cloudflare e mai vechi. Urcă index.js nou.' : '✕ ' + esc(m)}</div>`);
+    Object.assign(window._RP, { luni:[l1, l2], st:null, eroare: /necunoscut/i.test(m) ? 'Worker-ul din Cloudflare e mai vechi. Urcă index.js nou.' : m });
   }
+  _repDeseneaza();
+}
+async function adminPrimite(){
+  if(!document.getElementById('adm-repstare')) return;
+  try{
+    const r = await adminCerere({ actiune:'trimiteriLista' });
+    const lista = r.lista || [];
+    window._primite = lista; window._RP.zileP = r.pastrare || 30; window._RP.eroareP = '';
+    // [15.38] „✓ Gata” nu șterge: trimiterea rămâne „păstrată”, cu fișierele ei
+    const grupeaza = L => { const g = {}; L.forEach(x => (g[_trCheie(x)] = g[_trCheie(x)] || []).push(x)); return Object.values(g).sort((a, b) => b[0].la - a[0].la); };
+    window._primiteGrupe = grupeaza(lista.filter(x => !x.gata)).concat(grupeaza(lista.filter(x => x.gata)));
+  }catch(e){ window._RP.eroareP = /necunoscut/i.test(e.message || '') ? 'Worker-ul din Cloudflare e mai vechi. Urcă index.js nou.' : String(e.message || e); }
+  _repDeseneaza();
+}
+async function adminIncarcate(){
+  if(!document.getElementById('adm-repstare')) return;
+  try{
+    const r = await adminCerere({ actiune:'repIncarcateLista' });
+    window._incarcate = r.lista || []; window._RP.pastrareI = r.pastrare || 60; window._RP.eroareI = '';
+  }catch(e){ window._RP.eroareI = String(e.message || e); }
+  _repDeseneaza();
+}
+function _repCand(t){   // [16.70] azi 09:12 · ieri 18:40 · 14.12
+  const d = new Date(t), hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  const z = _ziCheie(t);
+  if(z === _ziCheie(Date.now())) return 'azi ' + hm;
+  if(z === _ziCheie(Date.now() - 864e5)) return 'ieri ' + hm;
+  return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0');
+}
+function _repBtn(bg, fg, t, on, bord){ return `<button onclick="event.stopPropagation();${on}" style="padding:7px 11px;border-radius:9px;border:${bord ? '1px solid ' + bord : 'none'};background:${bg};color:${fg};font-size:0.6rem;font-weight:800;cursor:pointer;">${t}</button>`; }
+// o trimitere de la colegi (grupul gi din window._primiteGrupe), cu butoanele ei
+function _repPrimitaHtml(gi, cuTitlu){
+  const gr = (window._primiteGrupe || [])[gi]; if(!gr) return '';
+  const x = gr[0], zile = window._RP.zileP || 30, gata = gr.every(y => y.gata);
+  const are = y => y.areFisiere !== false;
+  const nedesc = gr.filter(y => !y.descarcat && are(y)), nf = nedesc.reduce((s, y) => s + (y.fisiere || []).length, 0);
+  const cuFis = gr.filter(are), nTot = cuFis.reduce((s, y) => s + (y.fisiere || []).length, 0);
+  const arePdf = cuFis.some(y => (y.fisiere || []).some(f => f.tip === 'application/pdf'));
+  const exp = y => { const z = Math.ceil((y.la + zile * 864e5 - Date.now()) / 864e5); return z <= 7 ? ` · <span style="color:#f59e0b;">se șterge în ${Math.max(0, z)} ${z === 1 ? 'zi' : 'zile'}</span>` : ''; };
+  const ico = { rep:'📥', ind:'⏱', alt:'📎' }[x.tip] || '📎';
+  const titlu = cuTitlu
+    ? `${ico} ${x.tip === 'ind' ? 'Indicatori' : x.tip === 'rep' ? 'Repartizare' + (x.luna ? ' ' + _lunaNume(x.luna) : '') : 'Altceva'} · ${x.nou ? '<span style="color:#c4b5fd;">nou:</span> ' : ''}${esc(x.bazaNume || x.baza)}`
+    : `📥 Primită${gata ? ' <span style="color:#22c55e;">· ✓ gata</span>' : ''}`;
+  let bt = '';
+  if(nTot) bt += _repBtn('#60a5fa', '#04111f', nf ? `⬇ Descarcă${nf > 1 ? ' (' + nf + ')' : ''}` : `⬇ Din nou${nTot > 1 ? ' (' + nTot + ')' : ''}`, `adminPrimiteDescarca(${gi})`);
+  if(!x.nou && x.tip === 'rep' && arePdf) bt = _repBtn('#22c55e', '#04110b', 'Urcă PDF-ul ›', `adminPrimiteUrca(${gi})`) + bt;
+  if(!x.nou && x.tip === 'ind') bt = _repBtn('#22c55e', '#04110b', 'Deschide în Indicatori ›', arePdf ? `adminPrimiteUrca(${gi})` : `_repIndDeschide(${gi})`) + bt;
+  if(!gata) bt += _repBtn('none', '#94a3b8', '✓ Gata', `adminPrimiteGata(${gi})`, '#64748b');
+  bt += _repBtn('none', '#94a3b8', '🗑', `adminPrimiteSterge(${gi})`, '#475569');
+  return `<div style="padding:9px 0;border-top:1px solid #1e2d47;">
+    <div style="font-size:0.66rem;font-weight:800;color:#e2e8f0;">${titlu}</div>
+    ${gr.map(y => `<div style="font-size:0.56rem;color:#64748b;margin-top:3px;line-height:1.45;">de la <b style="color:#94a3b8;">${esc(y.nr)}</b> · ${_repCand(y.la)} · ${(y.fisiere || []).length} ${(y.fisiere || []).length === 1 ? 'fișier' : 'fișiere'}${y.descarcat ? ' · <span style="color:#22c55e;">✓ descărcat</span>' : ''}${are(y) ? exp(y) : ' · <span style="color:#f87171;">fișierele au fost șterse</span>'}${y.obs ? '<br>„' + esc(y.obs) + '”' : ''}</div>`).join('')}
+    <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">${bt}</div></div>`;
+}
+function _repIncarcatHtml(i){
+  const x = (window._incarcate || [])[i]; if(!x) return '';
+  return `<div style="padding:9px 0;border-top:1px solid #1e2d47;">
+    <div style="font-size:0.66rem;font-weight:800;color:#e2e8f0;word-break:break-all;">📤 Urcată: ${esc(x.nume)}</div>
+    <div style="font-size:0.56rem;color:#64748b;margin-top:3px;line-height:1.45;">${x.zi ? 'doar ziua ' + esc(x.zi.split('-').reverse().join('.')) + ' · ' : ''}de ${esc(x.de || 'admin')} · ${_repCand(x.la)}${x.oameni ? ' · ' + x.oameni + ' colegi' : ''} · ${_marimeTxt(x.marime)}</div>
+    <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
+      ${_repBtn('#22c55e', '#04110b', '📂 Deschide din nou', `adminIncarcatDeschide(${i})`)}${_repBtn('#60a5fa', '#04111f', '⬇ Descarcă', `adminIncarcatDescarca(${i})`)}${_repBtn('none', '#94a3b8', '🗑', `adminIncarcatSterge(${i})`, '#475569')}
+    </div></div>`;
+}
+function _repIndDeschide(gi){   // indicatori trimiși ca poze: deschide editorul depoului / autobazei
+  const gr = (window._primiteGrupe || [])[gi]; if(!gr) return;
+  const b = gr[0].baza || '';
+  if(b.startsWith('bus_')) indDeschide('autobuze', 'admin', b.slice(4)); else indDeschide(b, 'admin');
+}
+function _repDeseneaza(){
+  const box = document.getElementById('adm-repstare'); if(!box) return;
+  const R = window._RP, [l1, l2] = _repLuni(), L = _repLunaSel(), off = window._repOff || 0;
+  const an = String(new Date().getFullYear());
+  const lunaAn = iso => _lunaNume(iso) + (iso.slice(0, 4) !== an ? ' ' + iso.slice(0, 4) : '');
+  const zz = t => { const d = new Date(t); return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0'); };
+  const seg = k => { const on = (window._repSel || 0) === k; return `<button onclick="adminRepLunaAlege(${k})" style="flex:1;padding:10px 4px;border-radius:10px;border:none;background:${on ? '#60a5fa' : 'transparent'};color:${on ? '#04111f' : '#94a3b8'};font-size:0.74rem;font-weight:800;cursor:pointer;">${lunaAn(k ? l2 : l1)}</button>`; };
+  const navBt = (t, on) => `<button onclick="${on}" style="background:none;border:none;color:${off ? '#fbbf24' : '#64748b'};font-size:0.56rem;font-weight:800;letter-spacing:0.05em;text-transform:uppercase;cursor:pointer;padding:2px 0 2px 10px;">${t}</button>`;
+  const titluSec = (t, dr) => `<div style="display:flex;align-items:center;font-size:0.58rem;color:#94a3b8;text-transform:uppercase;letter-spacing:0.08em;font-weight:800;margin:16px 2px 7px;">${t}<span style="margin-left:auto;color:#64748b;">${dr || ''}</span></div>`;
+  let h = `<div style="display:flex;align-items:center;margin:2px 2px 6px;"><span style="font-size:0.56rem;color:#64748b;text-transform:uppercase;letter-spacing:0.08em;font-weight:800;">Luna</span><span style="margin-left:auto;"></span>${navBt('‹ lunile trecute', 'adminRepLuni(2)')}${off ? navBt('›', 'adminRepLuni(-2)') + navBt('Acum', 'adminRepLuni(0)') : ''}</div>
+    <div style="display:flex;gap:4px;padding:4px;border-radius:13px;background:#0b0f1a;border:1px solid #1e2d47;">${seg(0)}${seg(1)}</div>`;
+  if(!R.st || R.luni[0] !== l1){
+    box.innerHTML = h + `<div style="font-size:0.62rem;color:${R.eroare ? '#f87171' : '#475569'};padding:16px 4px;">${R.eroare ? '✕ ' + esc(R.eroare) : 'Se încarcă foile…'}</div>`;
+    return;
+  }
+  const st = R.st, A = st.autobuze || {}, BZ = R.BZ || {}, r = R.r || {};
+  const grupe = window._primiteGrupe || [], inc = window._incarcate || [];
+  const prim = {}, incU = {}, alteG = [], alteI = [];
+  grupe.forEach((gr, gi) => {
+    const x = gr[0], u = _repUnitate(x);
+    if(x.tip === 'rep' && u && !x.nou && (x.luna === l1 || x.luna === l2)){ if(x.luna === L) (prim[u] = prim[u] || []).push(gi); }
+    else alteG.push(gi);
+  });
+  inc.forEach((x, i) => { if(x.luna !== L) return; const us = _repIncUnitati(x); if(us.length) us.forEach(u => (incU[u] = incU[u] || []).push(i)); else alteI.push(i); });
+  const vA = A[L] || {}, xB = BZ[L];
+  const unitati = [];
+  _DEP_TRAM.filter(d => st[d]).forEach(d => { const v = st[d][L] || {}; unitati.push({ k:'d:' + d, dep:d, nume:_depNumeScurt(d), urcat:!!v.urcat, cand:v.urcat, n:v.n || 0, de:v.urcatDe }); });
+  const numeB = _autobaze();
+  Object.keys(numeB).forEach(b => {
+    const n = xB ? (xB.baze[b] || 0) : 0, rec = (vA.baze || {})[b];
+    unitati.push({ k:'b:' + b, baza:b, nume:numeB[b], trol:_AUTOBAZE_TROL.includes(b), urcat:n > 0, cand:rec && rec.urcat, n, nestiut:!xB && !!vA.urcat });
+  });
+  unitati.forEach(u => {
+    if(u.urcat && !u.cand) (incU[u.k] || []).forEach(i => { if(inc[i].la > (u.cand || 0)) u.cand = inc[i].la; });
+    const p = (prim[u.k] || []).map(gi => grupe[gi]);
+    u.prim = p.filter(gr => !gr.every(y => y.gata));
+    u.stare = u.urcat ? 'ok' : u.prim.length ? 'prim' : u.nestiut ? 'nestiut' : 'lipsa';
+  });
+  const nr = s => unitati.filter(u => u.stare === s).length;
+  const nOk = nr('ok'), nPr = nr('prim'), nLi = nr('lipsa'), tot = unitati.length;
+  const oameni = unitati.filter(u => u.k[0] === 'd' && u.urcat).reduce((s, u) => s + u.n, 0) + (vA.urcat ? (Number(vA.n) || 0) : 0);
+  // ── rezumatul lunii
+  const bara = (n, c) => n ? `<div style="flex:${n};background:${c};"></div>` : '';
+  const lipsaD = unitati.filter(u => u.stare === 'lipsa' && u.dep).map(u => u.dep);
+  const lipsaB = xB ? unitati.filter(u => u.stare === 'lipsa' && u.baza).map(u => u.baza) : null;
+  window._repLipsaSel = { luna:L, depouri: lipsaD.concat((lipsaB ? lipsaB.length : !vA.urcat) ? ['autobuze'] : []), baze: lipsaB };
+  const am = (r.amintit || {})[L];
+  h += `<div style="margin-top:10px;background:#0b0f1a;border:1px solid #1e2d47;border-radius:14px;padding:14px;">
+    <div style="display:flex;align-items:baseline;gap:6px;"><span style="font-family:'Bebas Neue',sans-serif;font-size:2rem;line-height:1;color:#e2e8f0;">${nOk}</span><span style="font-size:0.74rem;color:#cbd5e1;">din ${tot} urcate</span><span style="margin-left:auto;font-size:0.56rem;color:#64748b;">${oameni ? oameni + ' oameni pe foi' : ''}</span></div>
+    <div style="display:flex;gap:3px;height:8px;border-radius:5px;overflow:hidden;margin:9px 0 6px;background:#1e2d47;">${bara(nOk, '#22c55e')}${bara(nPr, '#f59e0b')}${bara(nLi, '#f87171')}</div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:0.58rem;color:#94a3b8;"><span><b style="color:#22c55e;">${nOk}</b> urcate</span>${nPr ? `<span><b style="color:#f59e0b;">${nPr}</b> primite, de urcat</span>` : ''}<span><b style="color:#f87171;">${nLi}</b> lipsă</span></div>
+    ${!off && nLi ? `<button onclick="_repAminteste()" style="margin-top:11px;width:100%;padding:11px;border-radius:11px;border:none;background:#f59e0b;color:#1a1204;font-size:0.7rem;font-weight:900;cursor:pointer;">🔔 Amintește ${nLi === 1 ? 'celui care lipsește' : 'celor ' + nLi + ' care lipsesc'}</button>` : ''}
+    ${!off && !nLi && !nPr ? `<div style="font-size:0.62rem;color:#22c55e;margin-top:10px;">✓ Toate foile pe ${_lunaNume(L)} sunt urcate.</div>` : ''}
+    ${am && !off ? `<div style="font-size:0.54rem;color:#475569;margin-top:6px;">Pe ${_lunaNume(L)} s-a trimis deja amintirea: ${am.oameni || 0} responsabili anunțați.</div>` : ''}
+    ${off ? '' : `<label style="display:flex;gap:7px;align-items:center;font-size:0.58rem;color:#94a3b8;margin-top:9px;"><input type="checkbox" ${r.amintireOprita ? '' : 'checked'} onchange="adminRepAmintireAuto(this.checked)"> Amintire automată pe 28 ale lunii, la ora 10</label>`}
+  </div>`;
+  // ── un rând pe depou / autobază
+  const COL = { ok:'#22c55e', prim:'#f59e0b', lipsa:'#f87171', nestiut:'#64748b' };
+  const BG = { ok:'rgba(34,197,94,0.14)', prim:'rgba(245,158,11,0.16)', lipsa:'rgba(248,113,113,0.13)', nestiut:'rgba(100,116,139,0.15)' };
+  const rand = u => {
+    const c = COL[u.stare], desc = !!window._repDesc[u.k];
+    const pill = u.stare === 'ok' ? '✓ ' + (u.cand ? zz(u.cand) : 'urcată') : u.stare === 'prim' ? '📥 de urcat' : u.stare === 'nestiut' ? '? nu știu' : '✕ lipsă';
+    const p0 = u.prim[0] && u.prim[0][0];
+    const sub = u.stare === 'ok' ? `${u.n === 1 ? '1 om' : u.n + ' oameni'}${u.de && u.de !== 'admin' ? ' · urcată de ' + esc(String(u.de)) : ''}`
+      : u.stare === 'prim' ? `trimisă de ${esc(p0.nr)} · ${_repCand(p0.la)}${u.prim.length > 1 || u.prim[0].length > 1 ? ' · și alții' : ''}`
+      : u.stare === 'nestiut' ? 'nu s-a putut citi foaia' : 'nimic primit';
+    const subPlus = u.stare === 'ok' && u.prim.length ? ' · <span style="color:#f59e0b;">📥 și una primită</span>' : '';
+    let corp = '';
+    if(desc){
+      corp = (incU[u.k] || []).map(_repIncarcatHtml).join('') + (prim[u.k] || []).map(gi => _repPrimitaHtml(gi)).join('');
+      if(!corp) corp = `<div style="font-size:0.58rem;color:#64748b;padding:9px 0;border-top:1px solid #1e2d47;line-height:1.5;">${u.urcat ? `Foaia e urcată. Fișierul nu mai e păstrat (se păstrează ${R.pastrareI || 60} de zile).` : 'Nimic primit de la colegi pe luna asta.'}</div>`;
+      if(u.stare === 'lipsa' && !off) corp += `<div style="padding-top:8px;">${_repBtn('none', '#fbbf24', '🔔 Amintește doar lor', u.dep ? `adminRepAminteste(['${u.dep}'],'${L}')` : `adminRepAminteste(['autobuze'],'${L}',['${u.baza}'])`, '#f59e0b')}</div>`;
+    }
+    return `<div style="background:#111827;border:1px solid ${desc ? c : '#1e2d47'};border-radius:13px;margin-bottom:7px;overflow:hidden;">
+      <div onclick="_repRandComuta('${u.k}')" style="display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:pointer;">
+        <span style="width:9px;height:9px;border-radius:50%;background:${c};flex-shrink:0;"></span>
+        <div style="flex:1;min-width:0;"><div style="font-size:0.78rem;font-weight:800;color:#e2e8f0;">${esc(u.nume)}${u.trol ? ' <span style="font-size:0.46rem;color:#a78bfa;border:1px solid #a78bfa;border-radius:5px;padding:0 3px;vertical-align:2px;">troleibuz</span>' : ''}</div>
+          <div style="font-size:0.56rem;color:#64748b;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${sub}${subPlus}</div></div>
+        <span style="background:${BG[u.stare]};color:${c};border-radius:9px;padding:4px 9px;font-size:0.62rem;font-weight:900;white-space:nowrap;">${pill}</span>
+      </div>${desc ? `<div style="padding:0 12px 10px;">${corp}</div>` : ''}</div>`;
+  };
+  const tram = unitati.filter(u => u.dep), bus = unitati.filter(u => u.baza);
+  h += `<div id="rep-randuri"></div>`;
+  h += titluSec('🚋 Depouri tramvai', tram.filter(u => u.urcat).length + ' / ' + tram.length) + tram.map(rand).join('');
+  h += titluSec('🚌 Autobaze', bus.filter(u => u.urcat).length + ' / ' + bus.length) + bus.map(rand).join('');
+  if(xB && xB.nerec) h += `<div style="font-size:0.54rem;color:#64748b;margin:-2px 4px 4px;">${xB.nerec} ${xB.nerec === 1 ? 'om' : 'oameni'} de pe foaia de autobuze fără autobază recunoscută</div>`;
+  // ── alte fișiere: indicatori, altceva, foi fără depou recunoscut
+  const activG = alteG.filter(gi => !grupe[gi].every(y => y.gata)), gataG = alteG.filter(gi => grupe[gi].every(y => y.gata));
+  const deschis = !!window._primitePastrateDeschis;
+  h += titluSec('📎 Alte fișiere primite', activG.length || '');
+  h += `<div class="rep-alte" style="background:#111827;border:1px solid #1e2d47;border-radius:13px;padding:0 12px 4px;">`
+    + (activG.map(gi => _repPrimitaHtml(gi, true)).join('') + alteI.map(_repIncarcatHtml).join('') || '<div style="font-size:0.58rem;color:#475569;padding:10px 0;">Nimic nou.</div>')
+    + (gataG.length ? `<button onclick="window._primitePastrateDeschis=!window._primitePastrateDeschis;_repDeseneaza()" style="width:100%;margin:4px 0 6px;padding:8px 0;border:none;border-top:1px solid #1e2d47;background:none;color:#94a3b8;font-size:0.6rem;font-weight:800;cursor:pointer;text-align:left;">🗂 Păstrate (deja rezolvate) · ${gataG.length} ${deschis ? '▴' : '▾'}</button>${deschis ? gataG.map(gi => _repPrimitaHtml(gi, true)).join('') : ''}` : '')
+    + `</div>`;
+  if(R.eroareP || R.eroareI) h += `<div style="font-size:0.56rem;color:#f59e0b;margin-top:6px;">${R.eroareP ? 'Primite: ' + esc(R.eroareP) + ' ' : ''}${R.eroareI ? 'Încărcate: ' + esc(R.eroareI) : ''}</div>`;
+  h += `<div style="font-size:0.52rem;color:#475569;line-height:1.5;margin:8px 2px 0;">Fișierele primite rămân pe server ${R.zileP || 30} de zile, cele urcate ${R.pastrareI || 60} de zile, apoi se șterg singure. „✓ Gata” le trimite colegilor notificarea „Foaia a fost urcată”.</div>`;
+  box.innerHTML = h;
+  const p0 = box.querySelector('.rep-alte > div'); if(p0) p0.style.borderTop = 'none';
+}
+function _repAminteste(){
+  const x = window._repLipsaSel; if(!x) return;
+  adminRepAminteste(x.depouri, x.luna, x.baze);
+}
+function _repUrcaDeschide(alege){
+  const b = document.getElementById('rep-urca-box'); if(!b) return;
+  b.style.display = '';
+  if(alege) document.getElementById('rep-fisier')?.click();
+}
+// ── 🛠 Unelte: rânduri strânse, se deschid la atingere
+function _repUnelteSt(){ try{ return JSON.parse(localStorage.getItem('stb_rep_unelte') || '{}') || {}; }catch(e){ return {}; } }
+function _repUnealta(k, titlu, corp){
+  const d = !!_repUnelteSt()[k];
+  return `<div class="rep-unealta" data-k="${k}" style="margin-bottom:7px;">
+    <button onclick="_repUnealtaComuta('${k}')" style="width:100%;display:flex;align-items:center;gap:8px;padding:13px 14px;border-radius:13px;border:1px solid #1e2d47;background:#111827;color:#e2e8f0;font-size:0.74rem;font-weight:800;cursor:pointer;text-align:left;">${titlu}<span class="rep-sag" style="margin-left:auto;color:#64748b;font-size:0.9rem;transition:transform .2s;transform:${d ? 'rotate(90deg)' : 'none'};">›</span></button>
+    <div class="rep-unealta-corp" style="display:${d ? '' : 'none'};margin-top:7px;">${corp}</div></div>`;
+}
+function _repUnealtaComuta(k){
+  const st = _repUnelteSt(); st[k] = !st[k];
+  try{ localStorage.setItem('stb_rep_unelte', JSON.stringify(st)); }catch(e){}
+  const w = document.querySelector(`#admin-panel .rep-unealta[data-k="${k}"]`); if(!w) return;
+  w.querySelector('.rep-unealta-corp').style.display = st[k] ? '' : 'none';
+  w.querySelector('.rep-sag').style.transform = st[k] ? 'rotate(90deg)' : 'none';
 }
 // [12.1] „n-a urcat foaia” se poate ascunde pentru o lună (doar pe telefonul adminului)
 function _repLipsaAscunse(){ try{ return JSON.parse(localStorage.getItem('stb_rep_lipsa_ascunse') || '[]') || []; }catch(e){ return []; } }
@@ -11457,7 +11620,7 @@ async function _repPastreaza(r, stare){
       oameni: (r && r.oameni) || Object.keys(_repPachet.lunara || {}).length, zi: _repPachet._zi || '',
       ...(dep === 'autobuze' ? { baze: _repBazeNumara(_repPachet.lunara || {}, _repPachet.luna).baze } : {}) }, 60000);
     if(stare) stare.textContent += ' · fișierul e păstrat în „Încărcate”';
-    if(document.getElementById('adm-incarcate')) adminIncarcate();
+    if(document.getElementById('adm-repstare')){ adminIncarcate(); adminRepStare(); }   // [16.70] rândul depoului se face verde
   }catch(e){ if(stare) stare.textContent += ' · fișierul nu s-a putut păstra (' + (e.message || e) + ')'; }
 }
 // [15.41] ── 📆 Cine are consecutivă (Repartiz.) ──
@@ -11833,41 +11996,6 @@ function adminFaraUrmaArata(){
     + `<button onclick="navigator.clipboard && navigator.clipboard.writeText((window._adminFaraUrma||[]).map(x=>x.nr).join('\n')).then(()=>showFbToast('✓ Copiat'))" style="margin-top:4px;padding:6px 12px;border-radius:9px;border:1px solid #334155;background:none;color:#94a3b8;font-size:0.58rem;font-weight:800;cursor:pointer;">📋 Copiază numerele</button>`;
   box.style.display = '';
 }
-// [15.45] Cardurile „Primite” și „Încărcate”: strânse (doar titlul), se deschid la apăsare; ține minte alegerea
-function _admPliatSt(){ try{ return JSON.parse(localStorage.getItem('stb_adm_pliat') || '{}') || {}; }catch(e){ return {}; } }
-function _admCardPliat(k, cul, titlu, corp){
-  const d = !!_admPliatSt()[k];
-  return `<div onclick="_admPliatComuta('${k}')" style="display:flex;align-items:center;cursor:pointer;font-size:0.6rem;color:${cul};text-transform:uppercase;letter-spacing:0.08em;font-weight:800;">${titlu}<span style="margin-left:auto;padding-left:10px;color:#64748b;font-size:0.85rem;display:inline-block;transform:${d ? 'rotate(180deg)' : 'none'};">▾</span></div>`
-    + (d ? `<div style="margin-top:8px;">${corp}</div>` : '');
-}
-function _admPliatComuta(k, forteaza){
-  const st = _admPliatSt(); st[k] = forteaza === undefined ? !st[k] : !!forteaza;
-  try{ localStorage.setItem('stb_adm_pliat', JSON.stringify(st)); }catch(e){}
-  if(k === 'primite') adminPrimite(); else if(k === 'incarcate') adminIncarcate();
-}
-// ── 📤 Încărcate (Repartiz.) ──
-async function adminIncarcate(){
-  const box = document.getElementById('adm-incarcate'); if(!box) return;
-  let r;
-  try{ r = await adminCerere({ actiune:'repIncarcateLista' }); }
-  catch(e){ box.innerHTML = _admCard('#60a5fa', '📤 Încărcate', `<div style="font-size:0.6rem;color:#f59e0b;">${/necunoscut/i.test(e.message || '') ? 'Worker-ul se actualizează după Merge. Mai încearcă peste un minut.' : '✕ ' + esc(e.message || e)}</div>`); return; }
-  const lista = r.lista || []; window._incarcate = lista;
-  const tot = lista.reduce((s, x) => s + (Number(x.marime) || 0), 0);
-  const L = _peZile(lista, x => x.la, (x, i) => {
-    const unde = (DEPOT_NAMES[x.depou] || x.depou) + (x.baze && x.baze.length ? ' · ' + x.baze.map(b => _autobazaNume(b) || b).join(', ') : '');
-    return `<div style="background:#111827;border:1px solid #1e2d47;border-radius:11px;padding:9px 10px;margin-bottom:7px;">
-      <div style="font-size:0.66rem;font-weight:800;color:#e2e8f0;">${x.tip === 'application/pdf' ? '📄' : '🧾'} ${esc(unde)} · ${x.zi ? 'ziua ' + esc(x.zi.split('-').reverse().join('.')) : esc(_lunaNume(x.luna))}</div>
-      <div style="font-size:0.55rem;color:#64748b;margin-top:3px;line-height:1.45;word-break:break-all;">${esc(x.nume)} · ${_marimeTxt(x.marime)}${x.oameni ? ' · ' + x.oameni + ' colegi' : ''}<br>urcat ${_fisaCand(x.la)} de ${esc(x.de || 'admin')}</div>
-      <div style="display:flex;gap:5px;margin-top:7px;flex-wrap:wrap;">
-        <button onclick="adminIncarcatDeschide(${i})" style="padding:6px 10px;border-radius:8px;border:none;background:#22c55e;color:#04110b;font-size:0.58rem;font-weight:800;cursor:pointer;">📂 Deschide din nou</button>
-        <button onclick="adminIncarcatDescarca(${i})" style="padding:6px 10px;border-radius:8px;border:none;background:#60a5fa;color:#04111f;font-size:0.58rem;font-weight:800;cursor:pointer;">⬇ Descarcă</button>
-        <button onclick="adminIncarcatSterge(${i})" style="padding:6px 10px;border-radius:8px;border:1px solid #475569;background:none;color:#94a3b8;font-size:0.58rem;font-weight:800;cursor:pointer;">🗑</button>
-      </div></div>`;
-  });
-  box.innerHTML = _admCardPliat('incarcate', '#60a5fa', `📤 Încărcate${lista.length ? ' · ' + lista.length : ''}`,
-    (L || '<div style="font-size:0.6rem;color:#475569;">Nimic încă. Fiecare foaie pe care o urci (PDF sau .json) apare aici.</div>')
-    + `<div style="font-size:0.52rem;color:#475569;line-height:1.45;margin-top:6px;">Foile urcate de tine și de responsabili rămân aici ${r.pastrare || 60} de zile, apoi se șterg singure${tot ? ' · acum ocupă ' + _marimeTxt(tot) : ''}. „Deschide din nou” o pune în „Repartizarea lunii”, ca s-o verifici sau s-o urci iar.</div>`);
-}
 async function _incarcatFis(i){
   const x = (window._incarcate || [])[i]; if(!x) throw new Error('nu mai e în listă');
   const r = await adminCerere({ actiune:'repIncarcatFisier', id: x.id }, 60000);
@@ -11896,46 +12024,6 @@ async function adminIncarcatSterge(i){
 
 // ── Primite de la colegi (Repartiz.) ──
 function _trCheie(x){ return `${x.tip}|${x.baza || ('~' + String(x.bazaNume || '').toLowerCase())}|${x.luna || ''}`; }
-async function adminPrimite(){
-  const box = document.getElementById('adm-primite'); if(!box) return;
-  let lista, zile = 60;
-  try{ const r = await adminCerere({ actiune:'trimiteriLista' }); lista = r.lista || []; zile = r.pastrare || 30; }
-  catch(e){ box.innerHTML = _admCard('#22d3a5', '📥 Primite de la colegi', `<div style="font-size:0.6rem;color:#f59e0b;">${/necunoscut/i.test(e.message || '') ? 'Worker-ul din Cloudflare e mai vechi. Urcă index.js nou.' : '✕ ' + esc(e.message || e)}</div>`); return; }
-  window._primite = lista;
-  // [15.38] „✓ Gata” nu mai șterge: trimiterea trece jos, la „Păstrate”, cu fișierele ei
-  const grupeaza = L => { const g = {}; L.forEach(x => (g[_trCheie(x)] = g[_trCheie(x)] || []).push(x)); return Object.values(g).sort((a, b) => b[0].la - a[0].la); };
-  const active = grupeaza(lista.filter(x => !x.gata)), pastrate = grupeaza(lista.filter(x => x.gata));
-  const grupe = active.concat(pastrate);
-  const noi = lista.filter(x => !x.descarcat && !x.gata).length;
-  const ico = { rep:'📋', ind:'⏱', alt:'📎' };
-  const are = y => y.areFisiere !== false;   // worker vechi: nu știe, presupunem că da
-  const btn = (bg, fg, t, on, bord) => `<button onclick="${on}" style="padding:7px 10px;border-radius:8px;border:${bord ? '1px solid ' + bord : 'none'};background:${bg};color:${fg};font-size:0.6rem;font-weight:800;cursor:pointer;">${t}</button>`;
-  const card = (gr, gi, gata) => {
-    const x = gr[0], oameni = new Set(gr.map(y => y.nr)).size;
-    const nedesc = gr.filter(y => !y.descarcat && are(y)), nf = nedesc.reduce((s, y) => s + (y.fisiere || []).length, 0);
-    const cuFis = gr.filter(are), nTot = cuFis.reduce((s, y) => s + (y.fisiere || []).length, 0);
-    const arePdf = cuFis.some(y => (y.fisiere || []).some(f => f.tip === 'application/pdf'));
-    const titlu = `${ico[x.tip] || '📎'} ${x.nou ? '<span style="color:#c4b5fd;">Nou:</span> ' : ''}${esc(x.bazaNume || x.baza)}${x.tip === 'rep' && x.luna ? ' · ' + _lunaNume(x.luna) : x.tip === 'ind' ? ' · indicatori' : ''}`;
-    const exp = y => { const z = Math.ceil((y.la + zile * 864e5 - Date.now()) / 864e5); return z <= 7 ? ` · <span style="color:#f59e0b;">se șterge în ${Math.max(0, z)} ${z === 1 ? 'zi' : 'zile'}</span>` : ''; };
-    return `<div style="background:#111827;border:1px solid ${gata ? '#1e2d47' : nedesc.length ? (x.nou ? '#a78bfa' : '#f59e0b') : '#1e2d47'};border-radius:11px;padding:10px;margin-bottom:7px;">
-      <div style="display:flex;align-items:center;gap:6px;"><b style="font-size:0.7rem;flex:1;color:#e2e8f0;">${titlu}</b><span style="background:${oameni > 1 ? '#f59e0b' : '#334155'};color:${oameni > 1 ? '#1a1204' : '#e2e8f0'};border-radius:10px;padding:2px 8px;font-size:0.56rem;font-weight:900;">${oameni} ${oameni === 1 ? 'a trimis' : 'au trimis'}</span></div>
-      ${gr.map(y => `<div style="font-size:0.56rem;color:#64748b;margin-top:4px;line-height:1.4;"><b style="color:#94a3b8;">${esc(y.nr)}</b> · trimis ${_fisaCand(y.la)} · ${(y.fisiere || []).length} ${(y.fisiere || []).length === 1 ? 'fișier' : 'fișiere'}${y.descarcat ? ' · <span style="color:#22c55e;">✓ descărcat</span>' : ''}${are(y) ? exp(y) : ' · <span style="color:#f87171;">fișierele au fost șterse</span>'}${y.obs ? '<br>„' + esc(y.obs) + '”' : ''}</div>`).join('')}
-      <div style="display:flex;gap:5px;margin-top:8px;flex-wrap:wrap;">
-        ${nTot ? btn('#60a5fa', '#04111f', nf ? `⬇ Descarcă (${nf})` : `⬇ Descarcă din nou (${nTot})`, `adminPrimiteDescarca(${gi})`) : ''}
-        ${arePdf && (x.tip === 'rep' || x.tip === 'ind') && !x.nou ? btn('#22c55e', '#04110b', 'Urcă PDF-ul ›', `adminPrimiteUrca(${gi})`) : ''}
-        ${gata ? '' : btn('none', '#94a3b8', '✓ Gata', `adminPrimiteGata(${gi})`, '#64748b')}
-        ${btn('none', '#94a3b8', '🗑', `adminPrimiteSterge(${gi})`, '#475569')}
-      </div></div>`;
-  };
-  window._primiteGrupe = grupe;
-  const hA = _peZile(active, gr => gr[0].la, (gr, gi) => card(gr, gi, false));   // [15.39] pe zile
-  const hP = _peZile(pastrate, gr => gr[0].la, (gr, k) => card(gr, active.length + k, true));
-  const deschis = !!window._primitePastrateDeschis;
-  box.innerHTML = _admCardPliat('primite', '#22d3a5', `📥 Primite de la colegi${noi ? ' · ' + noi + ' noi' : (lista.length ? ' · ' + lista.length : '')}`,
-    (hA || '<div style="font-size:0.6rem;color:#475569;">Nimic nou de rezolvat.</div>')
-    + (pastrate.length ? `<button onclick="window._primitePastrateDeschis=!window._primitePastrateDeschis;adminPrimite()" style="width:100%;margin-top:6px;padding:8px 10px;border-radius:9px;border:1px solid #1e2d47;background:#0f172a;color:#94a3b8;font-size:0.6rem;font-weight:800;cursor:pointer;text-align:left;">🗂 Păstrate (deja rezolvate) · ${pastrate.length} ${deschis ? '▴' : '▾'}</button>${deschis ? '<div style="margin-top:7px;">' + hP + '</div>' : ''}` : '')
-    + `<div style="font-size:0.52rem;color:#475569;line-height:1.45;margin-top:6px;">Fișierele rămân pe server ${zile} de zile de când le-a trimis colegul, chiar dacă le descarci sau apeși „✓ Gata”, apoi se șterg singure. „✓ Gata” le mută la „Păstrate” și le trimite colegilor notificarea „Foaia a fost urcată”. „🗑” le șterge de tot acum.</div>`);
-}
 async function _primiteBlob(id, k, f){
   const r = await adminCerere({ actiune:'trimiteFisier', id, k }, 60000);
   return _b64Fis(r.date, f.nume || ('fisier' + k), f.tip);
@@ -14163,21 +14251,15 @@ async function showAdminPanel() {
       </div>
 
       <div class="adm-tab" data-tab="rep">
-
-<div class="adm-pl" data-k="repstare" data-deschis="1">
-      <div style="background:#0b0f1a;border:1px solid #1e2d47;border-radius:14px;padding:14px;margin-bottom:14px;"><div style="font-size:0.6rem;color:#60a5fa;text-transform:uppercase;letter-spacing:0.08em;font-weight:800;margin-bottom:8px;">📋 Repartizarea urcată</div>
-      <div id="adm-repstare"><div style="font-size:0.6rem;color:#475569;">Se încarcă foile…</div></div></div>
-</div>
-      <div id="adm-consec" style="background:#0b0f1a;border:1px solid rgba(251,191,36,0.4);border-radius:14px;padding:14px;margin-bottom:14px;"></div>
-      <div id="adm-linie" style="background:#0b0f1a;border:1px solid rgba(34,211,238,0.4);border-radius:14px;padding:14px;margin-bottom:14px;"></div>
-      ${_htmlCardRepartizare(true)}
-      ${_htmlCardRepRol()}
-      <!-- [15.45] jos de tot, strânse -->
-      <div id="adm-primite" style="background:#0b0f1a;border:1px solid #1e2d47;border-radius:14px;padding:14px;margin-bottom:14px;border-color:rgba(34,211,165,0.45);"><div style="font-size:0.6rem;color:#475569;">Se încarcă…</div></div>
-      <div id="adm-incarcate" style="background:#0b0f1a;border:1px solid rgba(96,165,250,0.35);border-radius:14px;padding:14px;margin-bottom:14px;"><div style="font-size:0.6rem;color:#475569;">Se încarcă…</div></div>
-
-
-            
+      <!-- [16.70] totul pe depouri și autobaze, pe luna aleasă -->
+      <button onclick="_repUrcaDeschide(true)" style="width:100%;padding:14px;border-radius:14px;border:none;background:#60a5fa;color:#04111f;font-size:0.82rem;font-weight:900;cursor:pointer;margin-bottom:10px;">📤 Urcă o foaie (PDF / .json)</button>
+      <div id="rep-urca-box" style="display:none;">${_htmlCardRepartizare(true)}</div>
+      <div id="adm-repstare" style="margin-bottom:18px;"><div style="font-size:0.6rem;color:#475569;">Se încarcă foile…</div></div>
+      <div style="font-size:0.58rem;color:#94a3b8;text-transform:uppercase;letter-spacing:0.08em;font-weight:800;margin:0 2px 7px;">🛠 Unelte</div>
+      ${_repUnealta('cons', '🔁 Zile la rând (consecutive)', '<div id="adm-consec" style="background:#0b0f1a;border:1px solid rgba(251,191,36,0.4);border-radius:14px;padding:14px;"></div>')}
+      ${_repUnealta('linie', '🚏 Cine e pe o linie', '<div id="adm-linie" style="background:#0b0f1a;border:1px solid rgba(34,211,238,0.4);border-radius:14px;padding:14px;"></div>')}
+      ${_repUnealta('cauta', '🔎 Are un om repartizarea urcată?', _htmlRepCauta())}
+      ${_repUnealta('rol', '👷 Responsabili cu cod', _htmlCardRepRol())}
       </div>
 
       <div class="adm-tab" data-tab="ind">
@@ -15562,7 +15644,7 @@ let DB_VICTORIA   = {zl:{},we:{}};
 let DB_LOADED = false;
 // ── Versiunea aplicației — se vede discret lângă titlu, ca să știi sigur
 // că rulează ultimul fișier urcat. Crește la fiecare index.html nou.
-const APP_VERSION = '16.69';   // [16.69] Indicatori de ore mai simpli: alegi depoul / autobaza din carduri și ești direct în ea; vezi și schimbi turele în același loc (cu orele fiecărui schimb, la capăt / din garaj); data și anunțul se aleg la „Publică”. [16.68] Mai rapidă: aplicația instalată pornește pe loc din copia indicatorilor (fișierul nou vine în spate); fonturile nu mai opresc afișarea; ~50 KB de cod nefolosit scos; pozele din ghid în fișiere separate. [16.67] Pontaj: mai multe blocări (și def. tehnice) în aceeași zi — „➕ Încă o blocare”, minutele se adună singure; la program se pune doar ce trece de retragere. [16.66] Schimbul ales de om contează: numărul de pe foaie nu mai stă „în așteptare” când schimbul ales e altul decât pe foaie (cei care așteaptă așa intră singuri). [16.65] Acasă: cardul „Știri despre STB” scos. [16.64] Radio: posturile mari întâi (după audiență), + Nostalgia Radio, steluța mai ușor de nimerit, ținut apăsat → meniu. [16.63] Statistici: la „Pe ce linii ai fost” apar și orele pe fiecare linie (17 zile / 135h 40m). [16.62] Legitimații: numele citit greșit se corectează (la „Dispozitiv nou” și din fișă); scrisul cardului căutat mai bine; fără „alt număr” fals. [16.61] Chat: numele nu mai e cerut la fiecare intrare (se ia înapoi după numărul de serviciu; memoria plină nu mai oprește salvarea). [16.60] Legitimații: la „Nu e el” și „Altă poză” adminul îi poate scrie colegului (motive gata scrise); mesajul apare pe telefonul lui. [16.59] chat: fundal cu desene subțiri STB; iarna fulgi, om de zăpadă, brad, cadou, tramvai cu căciulă. [16.58] pozele de sezon: iarnă (decembrie–februarie) în antet și pe ecranul „Alege tipul vehiculului”; se schimbă singure după lună. [16.57] „telefon identic” (același model + aceeași rețea) al altui om, cu telefonul lui, nu mai e alertă la Rezolvă: rând gri ascuns; în fișă „seamănă · alt om”. [16.56] Rezolvă: adminul îi răspunde colegului „în așteptare” (doar pe telefonul lui); după aprobare discuția trece la Mesaje. [16.55] Colegi → Numere verificate cu repartizarea ține cont de legitimație: cei cu 🪪 nu mai apar la „nu apar pe foaie” cu propuneri de alt număr (au listă separată, scurtă) și nici la „programul altcuiva”; 🪪 / „fără 🪪” lângă numere la dubluri și la depou greșit. · [16.54] Antet: butonul 👥 (programul colegilor) nu mai cade pe rândul 2 când Admin are bulină — rândul se strânge singur (fără cuvântul „Depou”, apoi fără 📍). · [16.53] Depoul / autobaza din antet arată ca un buton (📍 … ▾) și apare și în meniul ⋯: „📍 Schimbă depoul / autobaza” (cu unde ești acum). Colegii mutați la altă autobază nu găseau de unde se schimbă. · [16.52] Indicatori autobuze: turele de pe foaie care în aplicație sunt la altă autobază nu mai sunt doar „Sărite” — se văd cu orele de acum și cele de pe foaie, iar adminul le mută cu „↪ Mută-le la …” (în listă apar ca „mutat de la …”). · [16.51] Cererea „număr folosit” trimisă la admin se uită după 7 zile: o cerere veche rămasă în browser (ex. Chrome deschis din Facebook) nu mai ascunde „Scanează legitimația” și nu mai arată caseta mare „Telefonul tău își șterge datele”. · [16.50] Ziua cu detașare se poate modifica: „Intrat în depou la”, suplimentarul și orele schimbate de mână (start / sosire) se păstrează la Salvează (înainte se pierdeau); „Modifică orele manual” pornește de la orele detașării. · [16.49] Telefon cu număr pus, dar neînregistrat pe el (date șterse, deschis din alt loc): la deschidere, la notificări și la salvare apare ecranul „Telefonul nu mai e recunoscut” cu legitimația / cererea, în loc de eroarea „Telefonul nu e înregistrat pe numărul ăsta”. · [16.48] Depoul Colentina, linia 5: accesul e la Aeroport Băneasa (schimbul 1 la toate turele, zi de lucru și weekend, și schimbul 2 la turele care ies din depou). · [16.47] În fereastra zilei, butoanele ‹ › trec la ziua de dinainte / de după fără să închizi fereastra (și peste lună; calendarul din spate trece la luna zilei). Dacă ai schimbat ceva fără să salvezi, aplicația întreabă dacă salvezi. · [16.46] Colegi → Unelte: caseta „⛔ Telefoane respinse” cu toate telefoanele respinse pe toate numerele (numărul, telefonul, când, de ce, cu cine a fost confundat, dacă e și blocat), filtre după motiv și „↺ Anulează respingerea” / „Fișa” pe fiecare rând. · [16.45] În fișa numărului, caseta „⛔ Telefoane respinse”: ce telefon a fost respins pe număr, când și de ce, cu „↺ Anulează respingerea”. Telefonul nu intră singur, doar poate încerca din nou (legitimația sau aprobarea adminului). · [16.44] Legitimația STB cu logo verde (numărul scris cu verde lângă nume) se citește: aplicația caută separat cerneala verde, fără banda albastră a cardului; și când litera din nume trece peste prima cifră. · [16.43] Legitimația tocită, murdară sau cu soare pe ea se recunoaște mai ușor drept card: ajung și bucăți din scrisul ei („DUCATOR”, „GENERALA”, „AUTOBUZ”, „TRAMVAI”…), nu doar „CARD DE IDENTITATE” întreg. · [16.42] Legitimația pozată foarte de aproape (numărul albastru lipit de logo, pe cardul vechi RATB) se citește: aplicația desparte numărul de logo și de banda colorată și îl citește singur. Sfatul de la cameră spune acum să se vadă tot cardul. · [16.41] Legitimația veche RATB (numărul albastru-deschis sub logo) se citește: aplicația caută separat cerneala albastră și o înnegrește, ca logoul mai închis să nu „acopere” numărul. · [16.40] „Număr deja folosit”: întâi „🪪 Scanează legitimația” (mare), apoi „📱 Vreau încă un dispozitiv” (cod sau legitimație); avertismentul „își șterge datele” e un rând mic, care se deschide la atingere; după intrarea cu legitimația omul află că telefonul vechi e încă pe număr și unde îl scoate. · (notele mai vechi: în istoria din GitHub)
+const APP_VERSION = '16.70';   // [16.70] Panou → Repartiz.: totul pe depouri și autobaze, pe luna aleasă — un rând pentru fiecare (✓ urcată · 📥 primită, de urcat · ✕ lipsă), sus câte sunt urcate și „Amintește celor care lipsesc”; apeși pe rând și vezi ce a trimis colegul și foaia urcată; indicatorii / altceva primite stau separat, uneltele strânse jos. [16.69] Indicatori de ore mai simpli: alegi depoul / autobaza din carduri și ești direct în ea; vezi și schimbi turele în același loc (cu orele fiecărui schimb, la capăt / din garaj); data și anunțul se aleg la „Publică”. [16.68] Mai rapidă: aplicația instalată pornește pe loc din copia indicatorilor (fișierul nou vine în spate); fonturile nu mai opresc afișarea; ~50 KB de cod nefolosit scos; pozele din ghid în fișiere separate. [16.67] Pontaj: mai multe blocări (și def. tehnice) în aceeași zi — „➕ Încă o blocare”, minutele se adună singure; la program se pune doar ce trece de retragere. [16.66] Schimbul ales de om contează: numărul de pe foaie nu mai stă „în așteptare” când schimbul ales e altul decât pe foaie (cei care așteaptă așa intră singuri). [16.65] Acasă: cardul „Știri despre STB” scos. [16.64] Radio: posturile mari întâi (după audiență), + Nostalgia Radio, steluța mai ușor de nimerit, ținut apăsat → meniu. [16.63] Statistici: la „Pe ce linii ai fost” apar și orele pe fiecare linie (17 zile / 135h 40m). [16.62] Legitimații: numele citit greșit se corectează (la „Dispozitiv nou” și din fișă); scrisul cardului căutat mai bine; fără „alt număr” fals. [16.61] Chat: numele nu mai e cerut la fiecare intrare (se ia înapoi după numărul de serviciu; memoria plină nu mai oprește salvarea). [16.60] Legitimații: la „Nu e el” și „Altă poză” adminul îi poate scrie colegului (motive gata scrise); mesajul apare pe telefonul lui. [16.59] chat: fundal cu desene subțiri STB; iarna fulgi, om de zăpadă, brad, cadou, tramvai cu căciulă. [16.58] pozele de sezon: iarnă (decembrie–februarie) în antet și pe ecranul „Alege tipul vehiculului”; se schimbă singure după lună. [16.57] „telefon identic” (același model + aceeași rețea) al altui om, cu telefonul lui, nu mai e alertă la Rezolvă: rând gri ascuns; în fișă „seamănă · alt om”. [16.56] Rezolvă: adminul îi răspunde colegului „în așteptare” (doar pe telefonul lui); după aprobare discuția trece la Mesaje. [16.55] Colegi → Numere verificate cu repartizarea ține cont de legitimație: cei cu 🪪 nu mai apar la „nu apar pe foaie” cu propuneri de alt număr (au listă separată, scurtă) și nici la „programul altcuiva”; 🪪 / „fără 🪪” lângă numere la dubluri și la depou greșit. · [16.54] Antet: butonul 👥 (programul colegilor) nu mai cade pe rândul 2 când Admin are bulină — rândul se strânge singur (fără cuvântul „Depou”, apoi fără 📍). · [16.53] Depoul / autobaza din antet arată ca un buton (📍 … ▾) și apare și în meniul ⋯: „📍 Schimbă depoul / autobaza” (cu unde ești acum). Colegii mutați la altă autobază nu găseau de unde se schimbă. · [16.52] Indicatori autobuze: turele de pe foaie care în aplicație sunt la altă autobază nu mai sunt doar „Sărite” — se văd cu orele de acum și cele de pe foaie, iar adminul le mută cu „↪ Mută-le la …” (în listă apar ca „mutat de la …”). · [16.51] Cererea „număr folosit” trimisă la admin se uită după 7 zile: o cerere veche rămasă în browser (ex. Chrome deschis din Facebook) nu mai ascunde „Scanează legitimația” și nu mai arată caseta mare „Telefonul tău își șterge datele”. · [16.50] Ziua cu detașare se poate modifica: „Intrat în depou la”, suplimentarul și orele schimbate de mână (start / sosire) se păstrează la Salvează (înainte se pierdeau); „Modifică orele manual” pornește de la orele detașării. · [16.49] Telefon cu număr pus, dar neînregistrat pe el (date șterse, deschis din alt loc): la deschidere, la notificări și la salvare apare ecranul „Telefonul nu mai e recunoscut” cu legitimația / cererea, în loc de eroarea „Telefonul nu e înregistrat pe numărul ăsta”. · [16.48] Depoul Colentina, linia 5: accesul e la Aeroport Băneasa (schimbul 1 la toate turele, zi de lucru și weekend, și schimbul 2 la turele care ies din depou). · [16.47] În fereastra zilei, butoanele ‹ › trec la ziua de dinainte / de după fără să închizi fereastra (și peste lună; calendarul din spate trece la luna zilei). Dacă ai schimbat ceva fără să salvezi, aplicația întreabă dacă salvezi. · [16.46] Colegi → Unelte: caseta „⛔ Telefoane respinse” cu toate telefoanele respinse pe toate numerele (numărul, telefonul, când, de ce, cu cine a fost confundat, dacă e și blocat), filtre după motiv și „↺ Anulează respingerea” / „Fișa” pe fiecare rând. · [16.45] În fișa numărului, caseta „⛔ Telefoane respinse”: ce telefon a fost respins pe număr, când și de ce, cu „↺ Anulează respingerea”. Telefonul nu intră singur, doar poate încerca din nou (legitimația sau aprobarea adminului). · [16.44] Legitimația STB cu logo verde (numărul scris cu verde lângă nume) se citește: aplicația caută separat cerneala verde, fără banda albastră a cardului; și când litera din nume trece peste prima cifră. · [16.43] Legitimația tocită, murdară sau cu soare pe ea se recunoaște mai ușor drept card: ajung și bucăți din scrisul ei („DUCATOR”, „GENERALA”, „AUTOBUZ”, „TRAMVAI”…), nu doar „CARD DE IDENTITATE” întreg. · [16.42] Legitimația pozată foarte de aproape (numărul albastru lipit de logo, pe cardul vechi RATB) se citește: aplicația desparte numărul de logo și de banda colorată și îl citește singur. Sfatul de la cameră spune acum să se vadă tot cardul. · [16.41] Legitimația veche RATB (numărul albastru-deschis sub logo) se citește: aplicația caută separat cerneala albastră și o înnegrește, ca logoul mai închis să nu „acopere” numărul. · [16.40] „Număr deja folosit”: întâi „🪪 Scanează legitimația” (mare), apoi „📱 Vreau încă un dispozitiv” (cod sau legitimație); avertismentul „își șterge datele” e un rând mic, care se deschide la atingere; după intrarea cu legitimația omul află că telefonul vechi e încă pe număr și unde îl scoate. · (notele mai vechi: în istoria din GitHub)
 // [3.0]   // [3.0] repartizarea urcată desfăcută pe autobaze, amintire pe autobaze, fără rândul vechi Troleibuze; [2.9] blocarea definitivă prinde și telefonul (și cu alt număr); [2.8] autobuze: fără „Ultimele ture” deasupra formularului; [2.7] verificare completă: securitate worker, ștergerea după 6 luni, copii offline, N117 salvat corect, Înapoi; [2.6] „unde lucrează” după repartizare și zilele din ultimele 2 luni, nu după marcajul telefonului; [2.5] zilele de pe alte depouri se pot șterge (fișă + listă pentru toți); [2.4] liniile de noapte: 517 se arată N117 peste tot, PDF „Bucureștii Noi” recunoscut corect; [2.3] admin 2: coleg cu acces la tot panoul, cu codul lui, jurnal, cod nou / taie accesul; [2.2] indicatori: calendar propriu pentru „intră în vigoare”, avertizare fără dată; [2.1] două feluri de blocare (număr greșit / definitiv), banda se plimbă și pe iPhone cu „Reducere mișcare”; [2.0] „Scrie-i adminului” la număr folosit / blocat, rezolvare dintr-o apăsare, fără numărul de telefon; [1.9] banda: „Scrie-i adminului” la apăsare; [1.8] pozele trimise la admin: rezoluție întreagă, una câte una; [1.7] confidențialitatea: butonul jos în meniul 💾, pagina mereu proaspătă; [1.6] confidențialitate, scrie-i adminului, erori raportate; [1.5] Statistici: totalul sus, depourile, colegi noi jos; [1.4] admin: casete care se strâng la loc, banda în Mesaje; [1.3] ✕ pe foile de jos (Trimite la admin, Ora de pe indicator); [1.2] banda de avertizare, trimite foaia la admin, colegi noi, FB pe poză, Susține pe Acasă; [1.1] de aici crește la fiecare livrare; [1.0] numerotare resetată din nou la cererea ei (după 11.47); [2.0] prima resetare, după 19.14
 // [v5.4] tab Acasă, anunțuri care rămân pe ecran, săptămâna strânsă, cardul lunii
 // [v5.5] ștergerea de pe telefon se face pe depouri, bifate de om
