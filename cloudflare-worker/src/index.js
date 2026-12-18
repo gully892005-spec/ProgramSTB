@@ -5100,8 +5100,10 @@ async function mersLive(url, env) {
   // asta pe care mo-bi nu-l are (sau îl are pe altă linie) apare (ex. 130 lipsea de pe 1).
   const tpCursa = new Map(); for (const o of tp) if (o.trip && !o.capat) { const k = _plNorm(o.nr); if (k) tpCursa.set(k, o); }
   const moNr = new Map(); for (const x of vv) { const k = _plNorm(x.n); if (k) moNr.set(k, x); }
+  // [16.72] numărul de parc dat de TPBI pentru fiecare înmatriculare (ex. B15466 = 417), ca aplicația să știe că e sigur
+  const tpLab = new Map(); for (const o of tp) { const k = _plNorm(o.nr), n = Number(o.lab); if (k && n > 0) tpLab.set(k, n); }
   const lista = vv.filter(x => { if (x.r !== rt) return false; const o = tpCursa.get(_plNorm(x.n)); return !(o && o.r && o.r !== rt); })
-    .map(({ r, u, ud, alt, ...y }) => { const t = cursa.get(_plNorm(y.n)); if (t) { y.cu = t; if (orar && orar[t]) y.or = orar[t]; } return y; });
+    .map(({ r, u, ud, alt, ...y }) => { const t = cursa.get(_plNorm(y.n)); if (t) { y.cu = t; if (orar && orar[t]) y.or = orar[t]; } const tl = tpLab.get(_plNorm(y.n)); if (tl) y.tl = tl; return y; });
   const deja = new Set(lista.map(y => _plNorm(y.n)).filter(Boolean));
   // [13.1] tramvaiele pe care STB le dă pe altă linie, dar care sunt fizic pe șinele acestei linii (neconfirmate)
   for (const x of vv) {
@@ -5115,6 +5117,9 @@ async function mersLive(url, env) {
   for (const [k, o] of tpCursa) {
     if (o.r !== rt || deja.has(k)) continue;
     const m = moNr.get(k), nou = m && m.ts > o.ts, parc = Number(o.lab) > 0 ? Number(o.lab) : (m && m.t) || 0;
+    // [16.72] TPBI trimite uneori și un „vehicul” fără înmatriculare (în loc de ea, tot numărul: 411, 417), pe altă
+    // cursă, deși tramvaiul cu numărul ăsta e deja pe linie (B10984 = 411, B15466 = 417): nu-l mai punem a doua oară
+    if (parc && !/^B\d/.test(k) && lista.some(y => Number(y.t) === parc || Number(y.tl) === parc)) continue;
     const y = { d: o.d != null ? Number(o.d) : null, p: (m && m.p) || o.lab || o.id, n: o.nr, la: nou ? m.la : o.la, lo: nou ? m.lo : o.lo, ts: nou ? m.ts : o.ts, tp: 1, cu: o.trip };
     if (parc) { y.t = parc; y.et = String(parc); }
     if (orar && orar[o.trip]) y.or = orar[o.trip];
