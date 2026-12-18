@@ -1367,6 +1367,8 @@ async function stiriPublic(env) {
 export default {
   // Rulare automată, la fiecare 5 minute (vezi wrangler.toml)
   async scheduled(event, env, ctx) {
+    // [16.73] cronul de la fiecare minut face doar foaia de parcurs GPS; restul rămâne la 5 minute
+    if (event && event.cron === '* * * * *') { ctx.waitUntil(_gpsMinut(env).catch(() => {})); return; }
     // [4.3] dacă rularea crapă la jumătate, rămâne scris de ce (îl vezi în „De rezolvat”)
     ctx.waitUntil(_tbPoate(env).catch(() => {}));   // [15.23] traseele troleibuzelor, o dată la 7 zile
     // [16.65] știrile nu mai apar în aplicație: nu le mai căutăm o dată pe oră (rândul de mai jos, oprit)
@@ -4746,6 +4748,263 @@ async function _liveLinie(rt) {
   return out;
 }
 // ══════════════════════════════════════════════════════════════
+// [16.73] FOAIA DE PARCURS DIN GPS (tramvaie), de acum înainte.
+// O dată pe minut (cron „* * * * *”) citim pozițiile tuturor tramvaielor (aceleași date ca la
+// Mers live: mo-bi + TPBI) și pentru fiecare ținem minte doar EVENIMENTELE zilei:
+//   I = iese din depou · R = intră în depou · C = ajunge la capăt (și când pleacă) · G = fără semnal
+// plus km adunați (măsurați pe șine, pe traseul liniei, când se poate) și minutele pe fiecare linie.
+// Pe linie = cel mult 50 m de șinele vreunei linii de tramvai (traseele din live.json); în depou =
+// peste 80 m de orice șină, cel puțin 90 s (și în zona unui depou știut, sau 10 min).
+// Firebase: gps/stare (starea de acum a fiecărui tramvai, rescrisă la fiecare minut),
+// gps/zi/<zi>/<înmatriculare> = { h: rezumatul zilei, e: { cheie: eveniment } }, gps/meta, gps/depouri.
+// Ziua de lucru începe la 03:00 (cursa de la 00:20 ține de ziua de dinainte). Se păstrează 60 de zile.
+// ══════════════════════════════════════════════════════════════
+const GPS_ZILE = 60;
+const GPS_GX = 79480, GPS_GY = 111130;   // metri pe grad (lon, lat) la București
+// [16.73] depourile cu stație „Depoul …” în live.json; celelalte se învață noaptea (unde dorm tramvaiele)
+const GPS_DEP_ANCORE = [['alexandria', 44.3991, 26.0466], ['budesti', 44.4774, 26.0451], ['dudesti', 44.4217, 26.1315], ['militari', 44.4296, 25.9784]];
+// [16.73] liniile fiecărui depou (din db.json), ca să recunoaștem depoul învățat după tramvaiele care dorm acolo
+const GPS_DEP_LINII = { dudesti: ['1', '5', '7', '10'], giurgiu: ['1', '7', '25'], victoria: ['5', '10', '11', '47'], titan: ['4', '7', '23', '27', '54'],
+  alexandria: ['11', '32', '41'], colentina: ['1', '5', '21'], militari: ['10', '11', '25'], budesti: ['11', '41', '47', '53'] };
+let _gpsF = { t: 0, v: null }, _gpsS = null, _gpsRuleaza = false;
+const _gpsFmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Bucharest', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const _gpsZi = sec => _gpsFmt.format(new Date((sec - 3 * 3600) * 1000)).slice(0, 10);   // ziua de lucru (de la 03:00)
+const _gpsDist = (la1, lo1, la2, lo2) => Math.hypot((lo2 - lo1) * GPS_GX, (la2 - la1) * GPS_GY);
+// traseele liniilor de tramvai, în metri, cu distanța adunată de la început (pentru km pe șine) și capetele
+async function _gpsForme() {
+  if (_gpsF.v && Date.now() - _gpsF.t < 6 * 3600e3) return _gpsF.v;
+  if (!_gpsF.v && Date.now() - _gpsF.t < 5 * 60e3) return null;   // a crăpat recent
+  try {
+    const r = await fetch('https://programstb.com/live.json', { cf: { cacheTtl: 3600, cacheEverything: true } });
+    if (!r.ok) throw new Error('live.json ' + r.status);
+    const d = await r.json(), L = {};
+    for (const [rid, R] of Object.entries((d && d.r) || {})) {
+      if (R.t !== 0) continue;
+      const dirs = [], cap = [];
+      for (const x of Object.values(R.d || {})) {
+        const P = (x.p || []).map(([la, lo]) => [lo * GPS_GX, la * GPS_GY]); if (P.length < 2) continue;
+        const S = [0]; for (let i = 1; i < P.length; i++) S.push(S[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+        let x0 = 1e12, x1 = -1e12, y0 = 1e12, y1 = -1e12; for (const [px, py] of P) { if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py; }
+        dirs.push({ P, S, b: [x0 - 150, x1 + 150, y0 - 150, y1 + 150] });
+        // capătul = sfârșitul sensului (numele = „spre …” al sensului); două capete la mai puțin de 150 m = același
+        const [ex, ey] = P[P.length - 1], n = String(x.h || '').trim() || 'capăt';
+        if (!cap.some(c => Math.hypot(c.x - ex, c.y - ey) < 150)) cap.push({ x: ex, y: ey, n, k: rid + ':' + cap.length });
+      }
+      if (dirs.length) L[rid] = { n: String(R.n || GTFS_LINII[rid] || rid), dirs, cap };
+    }
+    _gpsF = { t: Date.now(), v: L };
+  } catch (e) { _gpsF = { t: Date.now(), v: _gpsF.v }; }
+  return _gpsF.v;
+}
+// distanța până la traseu și locul pe traseu (metri de la început)
+function _gpsProj(D, x, y) {
+  let best = 1e12, s = 0; const P = D.P, S = D.S;
+  for (let i = 0; i < P.length - 1; i++) {
+    const ax = P[i][0], ay = P[i][1], bx = P[i + 1][0], by = P[i + 1][1];
+    if (Math.min(ax, bx) - x > best || x - Math.max(ax, bx) > best || Math.min(ay, by) - y > best || y - Math.max(ay, by) > best) continue;
+    const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-9;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2));
+    const d = Math.hypot(x - ax - t * dx, y - ay - t * dy);
+    if (d < best) { best = d; s = S[i] + t * Math.sqrt(L2); }
+  }
+  return [best, s];
+}
+// cât de departe e de șinele oricărei linii de tramvai (oprim căutarea sub 50 m)
+function _gpsLaSine(F, x, y) {
+  let best = 1e12;
+  for (const L of Object.values(F)) for (const D of L.dirs) {
+    if (x < D.b[0] || x > D.b[1] || y < D.b[2] || y > D.b[3]) continue;
+    const d = _gpsProj(D, x, y)[0]; if (d < best) best = d; if (best <= 50) return best;
+  }
+  return best;
+}
+// km între două poziții: pe traseul liniei, dacă amândouă sunt pe el; altfel în linie dreaptă
+function _gpsKm(L, la1, lo1, la2, lo2) {
+  const drept = _gpsDist(la1, lo1, la2, lo2);
+  if (!L || drept < 30) return drept;
+  let bun = 0;
+  for (const D of L.dirs) {
+    const [d1, s1] = _gpsProj(D, lo1 * GPS_GX, la1 * GPS_GY), [d2, s2] = _gpsProj(D, lo2 * GPS_GX, la2 * GPS_GY);
+    if (d1 > 60 || d2 > 60) continue;
+    const pe = Math.abs(s2 - s1);
+    if (pe >= drept * 0.9 && pe <= drept * 2.5 + 200 && (!bun || pe < bun)) bun = pe;
+  }
+  return bun || drept;
+}
+function _gpsDepou(S, la, lo) {
+  if (!isFinite(la) || !isFinite(lo)) return '';
+  for (const [k, a, b] of GPS_DEP_ANCORE) if (_gpsDist(la, lo, a, b) <= 700) return k;
+  for (const z of (S && S.dz) || []) if (_gpsDist(la, lo, z.la, z.lo) <= 600) return z.k;
+  return '';
+}
+const _gpsCale = (env, cale, q) => { const u = urlBroadcast(env, cale); return q ? u + (u.includes('?') ? '&' : '?') + q : u; };
+async function _gpsStare(env) {
+  // starea stă în memorie între rulări; o recitim doar dacă altă rulare (alt „isolate”) a scris între timp
+  let meta = null; try { meta = await getJSON(urlBroadcast(env, 'gps/meta.json')); } catch (e) {}
+  if (_gpsS && meta && Number(meta.t) === _gpsS.t) return { S: _gpsS, meta };
+  let S = null; try { S = await getJSON(urlBroadcast(env, 'gps/stare.json')); } catch (e) {}
+  S = S && typeof S === 'object' ? S : {};
+  S.v = S.v || {}; S.dz = Array.isArray(S.dz) ? S.dz : [];
+  return { S, meta: meta || {} };
+}
+// Rularea de la fiecare minut.
+async function _gpsMinut(env) {
+  if (_gpsRuleaza) return; _gpsRuleaza = true;
+  const t0 = Date.now();
+  try {
+    const F = await _gpsForme(); if (!F) throw new Error('traseele (live.json) nu s-au putut citi');
+    const [mo, tp, st0] = await Promise.all([_liveVehicule().catch(() => []), _liveTpbi().catch(() => []), _gpsStare(env)]);
+    const { S, meta } = st0, W = {}, acumS = Math.round(Date.now() / 1000);
+    // ── 1. pozițiile de acum, pe înmatriculare (cea mai nouă dintre cele două surse) ──
+    const obs = new Map();
+    const ts0 = t => { t = Number(t) || 0; return t > 1e12 ? Math.round(t / 1000) : t; };
+    for (const x of mo) {
+      const k = _plNorm(x.n); if (!/^B\d{5}$/.test(k) || !isFinite(x.la) || !isFinite(x.lo)) continue;
+      const tip = x.r ? _lvTipNume[String(GTFS_LINII[x.r] || '').toUpperCase()] : null;
+      const pc = Number(x.t) || Number(x.p) || 0;
+      if (tip === 11 || (pc >= 5000 && pc < 8000)) continue;                       // troleibuz
+      if (x.r && !_TRAM_RUTE.has(x.r) && tip != null && tip !== 0) continue;        // autobuz
+      obs.set(k, { la: x.la, lo: x.lo, ts: ts0(x.ts), r: _TRAM_RUTE.has(x.r) ? x.r : '', cu: !!(x.r && _TRAM_RUTE.has(x.r)), n: pc > 0 && pc < 100000 ? pc : 0 });
+    }
+    for (const o of tp) {
+      const k = _plNorm(o.nr); if (!/^B\d{5}$/.test(k) || !isFinite(o.la) || !isFinite(o.lo)) continue;
+      const tram = _TRAM_RUTE.has(o.r), m = obs.get(k), ts = ts0(o.ts), lab = Number(o.lab) > 0 ? Number(o.lab) : 0;
+      if (lab >= 5000 && lab < 8000) continue;
+      if (o.r && !tram && !m) continue;
+      const y = m || { la: o.la, lo: o.lo, ts, r: '', cu: false, n: 0 };
+      if (!m || ts > m.ts) { y.la = o.la; y.lo = o.lo; y.ts = ts; }
+      if (tram) { y.r = o.r; if (o.trip) y.cu = true; }
+      if (lab) y.n = lab;
+      obs.set(k, y);
+    }
+    // ── 2. fiecare tramvai ──
+    const ev = (z, k, cheie, arr) => { W[`gps/zi/${z}/${k}/e/${cheie}`] = arr; };
+    const antet = (k, v) => ({ n: v.n || 0, d: v.dd || v.dn || '', ies: v.ies || 0, intr: v.intr || 0, km: Math.round(v.km || 0), ul: v.ts || 0, ln: v.ln || {}, nc: v.nc || 0 });
+    const minut = new Date(Date.now()).getUTCMinutes(), laCinci = minut % 5 === 0;
+    let vazute = 0;
+    for (const [k, o] of obs) {
+      let v = S.v[k];
+      if (!v) { if (!o.r) continue; v = S.v[k] = { s: '', z: '', km: 0, ln: {}, nc: 0 }; }   // îl știm drept tramvai abia când merge pe o linie de tramvai
+      if (o.n) v.n = o.n;
+      if (!v.ln || typeof v.ln !== 'object') v.ln = {};   // Firebase nu păstrează obiectele goale
+      if (o.r) v.r = o.r;
+      if (!o.ts || (v.ts && o.ts <= v.ts)) continue;                                       // nicio poziție nouă
+      if (o.ts < acumS - 3 * 3600) continue;                                               // poziție veche de ore
+      const z = _gpsZi(o.ts);
+      if (v.z !== z) {                                                                     // zi nouă: rezumatul zilei trecute rămâne scris
+        if (v.z && (v.ies || v.km > 100 || v.nc)) W[`gps/zi/${v.z}/${k}/h`] = antet(k, v);
+        Object.assign(v, { z, km: 0, ln: {}, nc: 0, ies: 0, intr: 0, dd: '', pk: '', pt: 0, pkm: 0 });
+      }
+      const dt = v.ts ? o.ts - v.ts : 0, drept = v.ts ? _gpsDist(v.la, v.lo, o.la, o.lo) : 0;
+      if (v.ts && dt > 0 && drept > 300 && drept / dt > 25 && (v.sj || 0) < 2) { v.sj = (v.sj || 0) + 1; continue; }   // salt GPS (peste 90 km/h): îl sărim (de cel mult 2 ori la rând)
+      v.sj = 0;
+      vazute++;
+      const x = o.lo * GPS_GX, y = o.la * GPS_GY, dS = _gpsLaSine(F, x, y);
+      const misca = drept >= 100;
+      const pe = dS <= 50 || (o.cu && misca && dS <= 1500), afara = dS > 80 && !(o.cu && misca);
+      const L = F[o.r || v.r] || null;
+      const gol = v.ts && dt >= 6 * 60;
+      // km
+      if (v.ts && (v.s === 'L' || pe) && dt <= 3 * 3600 && !(drept < 20 && dt < 300)) v.km = (v.km || 0) + _gpsKm(L, v.la, v.lo, o.la, o.lo);
+      if (gol && v.s === 'L') ev(z, k, o.ts.toString(36) + 'G', ['G', v.ts, o.ts]);
+      // depou ↔ linie
+      if (!v.s) v.s = pe ? 'L' : 'D';                                                      // primul minut: nu știm când a ieșit
+      else if (v.s !== 'L') {
+        if (pe) {
+          const dn = _gpsDepou(S, v.la, v.lo) || v.dn || '';
+          v.s = 'L'; v.off = 0; if (!v.ies) v.ies = o.ts; if (!v.dd) v.dd = dn;
+          ev(z, k, o.ts.toString(36) + 'I', gol ? ['I', o.ts, dn, 1] : ['I', o.ts, dn]);      // 1 = ora e aproximativă (fără semnal înainte)
+        } else if (!misca && dt >= 60) { v.dn = _gpsDepou(S, o.la, o.lo) || v.dn || ''; }
+      } else if (afara) {
+        if (!v.off) { v.off = gol ? v.ts : o.ts; v.og = gol ? 1 : 0; }
+        const dz = _gpsDepou(S, o.la, o.lo);
+        if (o.ts - v.off >= 90 && (dz || o.ts - v.off >= 600)) {
+          if (v.c) { v.cev[2] = v.cd; ev(z, k, v.ca.toString(36) + 'C', v.cev); v.c = ''; }
+          v.s = 'D'; v.dn = dz || v.dn || ''; v.intr = v.off; if (!v.dd) v.dd = v.dn;
+          ev(z, k, v.off.toString(36) + 'R', v.og ? ['R', v.off, v.dn, 1] : ['R', v.off, v.dn]);
+          v.off = 0; v.og = 0; W[`gps/zi/${z}/${k}/h`] = 0;                               // rezumatul se rescrie mai jos
+        }
+      } else if (pe) { v.off = 0; v.og = 0; }
+      // capete de linie
+      if (v.s === 'L' && L) {
+        let T = null; for (const c of L.cap) { const d = Math.hypot(c.x - x, c.y - y); if (d <= 180 && (!T || d < T.d)) T = { ...c, d }; }
+        if (T && v.c !== T.k) {
+          if (v.c) { v.cev[2] = v.cd; ev(z, k, v.ca.toString(36) + 'C', v.cev); }
+          let dur = 0, km10 = 0;
+          if (v.pk && v.pk !== T.k && v.pt && o.ts - v.pt < 3 * 3600) { dur = Math.round((o.ts - v.pt) / 60); km10 = Math.round(((v.km || 0) - (v.pkm || 0) + T.d) / 100); v.nc = (v.nc || 0) + 1; }   // km de la capăt la capăt
+          Object.assign(v, { c: T.k, cx: Math.round(T.x), cy: Math.round(T.y), ca: o.ts, cd: o.ts, cev: ['C', o.ts, 0, T.n, L.n, dur, km10] });
+          ev(z, k, o.ts.toString(36) + 'C', v.cev);
+        } else if (T) v.cd = o.ts;
+        else if (v.c && Math.hypot(v.cx - x, v.cy - y) > 260) {
+          v.cev[2] = v.cd; ev(z, k, v.ca.toString(36) + 'C', v.cev);
+          Object.assign(v, { pk: v.c, pt: v.cd, pkm: Math.round((v.km || 0) - Math.hypot(v.cx - x, v.cy - y)), c: '' });
+        }
+      }
+      // cheia „l1” (nu „1”): Firebase face din {"1": …} o listă
+      if (v.s === 'L' && L && dt > 0) { const lk = 'l' + L.n; v.ln[lk] = Math.round(((v.ln[lk] || 0) + Math.min(dt, 300) / 60) * 10) / 10; }
+      Object.assign(v, { la: o.la, lo: o.lo, ts: o.ts, km: Math.round(v.km || 0) });   // starea se scrie la fiecare minut: o ținem mică
+      for (const q of ['off', 'og', 'sj', 'pk', 'pt', 'pkm', 'c', 'dd', 'dn', 'ies', 'intr', 'nc']) if (!v[q]) delete v[q];
+      if (!v.c) { delete v.cx; delete v.cy; delete v.ca; delete v.cd; delete v.cev; }
+      if (W[`gps/zi/${z}/${k}/h`] === 0 || (laCinci && (v.s === 'L' || v.intr))) W[`gps/zi/${z}/${k}/h`] = antet(k, v);
+    }
+    // ── 3. tramvaiele nevăzute de 3 zile ies din stare ──
+    for (const [k, v] of Object.entries(S.v)) if (!v.ts || v.ts < acumS - 3 * 86400) delete S.v[k];
+    // ── 4. o dată pe noapte (02:00–02:59): învățăm depourile fără stație, după locul unde dorm tramvaiele ──
+    const ro = acumRo(); ro.h = Math.floor(ro.minute / 60);
+    if (ro.h === 2 && S.dzZi !== ro.data) { S.dzZi = ro.data; try { _gpsInvataDepouri(S); W['gps/depouri'] = S.dz; } catch (e) {} }
+    // ── 5. o dată pe zi: ștergem zilele mai vechi de 60 de zile ──
+    if (S.curZi !== ro.data && ro.h >= 4) {
+      S.curZi = ro.data;
+      const [a, l, zz] = ro.data.split('-').map(Number);
+      for (let i = GPS_ZILE + 1; i <= GPS_ZILE + 4; i++) W[`gps/zi/${new Date(Date.UTC(a, l - 1, zz - i)).toISOString().slice(0, 10)}`] = null;
+    }
+    S.t = Date.now(); S.start = S.start || S.t;
+    W['gps/meta'] = { t: S.t, start: S.start, n: vazute, tram: Object.keys(S.v).length, ms: Date.now() - t0, er: null };
+    await _fbPut(env, 'gps/stare', S);
+    await _fbPatch(env, '', W);
+    _gpsS = S;
+  } catch (e) {
+    _gpsS = null;
+    await _fbPatch(env, 'gps/meta', { er: String(e.message || e).slice(0, 160), erLa: Date.now() }).catch(() => {});
+  } finally { _gpsRuleaza = false; }
+}
+// tramvaiele care stau noaptea în afara liniilor, grupate (450 m); grupul primește numele depoului
+// ale cărui linii le merg tramvaiele de acolo (doar depourile fără stație „Depoul …”)
+function _gpsInvataDepouri(S) {
+  const pct = [];
+  for (const v of Object.values(S.v)) if (v.s === 'D' && isFinite(v.la) && v.ln && Object.keys(v.ln).length) pct.push(v);
+  const gr = [];
+  for (const v of pct) { const g = gr.find(g => _gpsDist(g.la, g.lo, v.la, v.lo) <= 450); if (g) { g.v.push(v); g.la = (g.la * (g.v.length - 1) + v.la) / g.v.length; g.lo = (g.lo * (g.v.length - 1) + v.lo) / g.v.length; } else gr.push({ la: v.la, lo: v.lo, v: [v] }); }
+  const ancorate = new Set(GPS_DEP_ANCORE.map(a => a[0]));
+  for (const g of gr) {
+    if (g.v.length < 3 || GPS_DEP_ANCORE.some(([, a, b]) => _gpsDist(g.la, g.lo, a, b) <= 900)) continue;
+    const scor = {};
+    for (const [dep, linii] of Object.entries(GPS_DEP_LINII)) {
+      if (ancorate.has(dep)) continue;
+      let s = 0; for (const v of g.v) { const tot = Object.values(v.ln).reduce((a, b) => a + b, 0) || 1; s += Object.entries(v.ln).filter(([l]) => linii.includes(l.replace(/^l/, ''))).reduce((a, [, m]) => a + m, 0) / tot; }
+      scor[dep] = s / g.v.length;
+    }
+    const [b1, b2] = Object.entries(scor).sort((a, b) => b[1] - a[1]);
+    if (!b1 || b1[1] < 0.6 || (b2 && b1[1] < b2[1] * 1.25)) continue;
+    const vechi = S.dz.find(z => z.k === b1[0]);
+    if (vechi && _gpsDist(vechi.la, vechi.lo, g.la, g.lo) <= 1500) { vechi.la = Math.round((vechi.la + g.la) / 2 * 1e5) / 1e5; vechi.lo = Math.round((vechi.lo + g.lo) / 2 * 1e5) / 1e5; vechi.n = Math.max(vechi.n || 0, g.v.length); }
+    else if (!vechi || (vechi.n || 0) < g.v.length) { S.dz = S.dz.filter(z => z.k !== b1[0]); S.dz.push({ k: b1[0], la: Math.round(g.la * 1e5) / 1e5, lo: Math.round(g.lo * 1e5) / 1e5, n: g.v.length }); }
+  }
+}
+// [16.73] Panou → Statistici: o zi întreagă (toate tramvaiele) + starea înregistrării + zilele care există
+async function _gpsZiCiteste(env, zi) {
+  const [meta, dz, zile] = await Promise.all([
+    getJSON(urlBroadcast(env, 'gps/meta.json')).catch(() => null),
+    getJSON(urlBroadcast(env, 'gps/depouri.json')).catch(() => null),
+    getJSON(_gpsCale(env, 'gps/zi.json', 'shallow=true')).catch(() => null)
+  ]);
+  const lista = Object.keys(zile || {}).sort();
+  if (zi === '-') return { ok: true, zi: '', zile: lista, meta, dz: dz || [], v: {} };   // doar starea (cardul din Statistici)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(zi || '')) zi = lista[lista.length - 1] || '';
+  const v = zi ? await getJSON(urlBroadcast(env, `gps/zi/${zi}.json`)).catch(() => null) : null;
+  return { ok: true, zi, zile: lista, meta, dz: dz || [], v: v || {} };
+}
+// ══════════════════════════════════════════════════════════════
 // [13.0] ORARUL OFICIAL (GTFS static TPBI) → „+3 / −2” lângă fiecare tramvai în Mers live.
 // O dată pe zi (din cron) se citește BUCHAREST-REGION.zip, din stop_times.txt se păstrează doar
 // cursele de tramvai (TRIP_LV_<ruta>_<sens>_<nr>) și se scriu în Firebase: orarTpbi/r<ruta> =
@@ -5936,7 +6195,7 @@ async function _rezLista(env) {
 const ADM2_CITIRE = new Set(['telefoaneBlocate', 'verifica', 'cineSunt', 'jetoane', 'indicatoriLista', 'indicatoriMele', 'repStare', 'anunturiCitite',
   'raportOreLista', 'raportOrePoza', 'legitLista', 'trimiteriLista', 'trimiteFisier', 'repIncarcateLista', 'repIncarcatFisier', 'colegiNoi', 'eroriLista', 'mesajeAdminLista', 'convLista', 'convCiteste', 'convFisier',
   'repartitori', 'programeLuni', 'asteptareLista', 'nrAprobate', 'statsToate', 'securitate', 'alerteNrLista', 'nrLegate', 'istTel', 'adminNotif', 'adminNotifProba', 'utilizatori', 'rezumatBaza', 'copiiBackup',
-  'dispozitive', 'dispLegitLista', 'dispLegitPoza', 'respinseLista', 'respinseToate', 'arhive', 'agenda', 'toateDispozitivele', 'cauta', 'fisa', 'programBrut', 'blocati', 'depouriStraine', 'convStare', 'rezolvateLista', 'chatCine', 'rulareStare']);
+  'dispozitive', 'dispLegitLista', 'dispLegitPoza', 'respinseLista', 'respinseToate', 'arhive', 'agenda', 'toateDispozitivele', 'cauta', 'fisa', 'programBrut', 'blocati', 'depouriStraine', 'convStare', 'rezolvateLista', 'chatCine', 'rulareStare', 'gpsZi']);
 // Doar adminul principal.
 const ADM2_INTERZIS = new Set(['adminiLista', 'adminNou', 'adminCodNou', 'adminTaie', 'adminOpriri', 'adminJurnal', 'stergeToateDispozitivele']);
 // Acțiuni care nu se pot face pe numărul unui admin.
@@ -6086,6 +6345,7 @@ async function admin(request, env) {
   const _rezCtx = REZ_ACTIUNI.has(cerere.actiune) ? await _rezContext(env, cerere).catch(() => null) : null;
   const rez = await (async () => { switch (cerere.actiune) {
     case 'rezolvateLista': return { status: 200, corp: { ok: true, lista: await _rezLista(env) } };   // [4.1]
+    case 'gpsZi': return { status: 200, corp: await _gpsZiCiteste(env, String(cerere.zi || '')) };   // [16.73] foaia de parcurs GPS
     case 'rulareStare': return { status: 200, corp: { ok: true, rulare: await getJSON(urlBroadcast(env, 'adminJetoane/_rulare.json')).catch(() => null) } };   // [4.3]
     case 'chatCine': {   // [4.2] cine a scris un mesaj în chat
       const uid = String(cerere.uid || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 64);

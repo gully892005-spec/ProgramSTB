@@ -9440,6 +9440,7 @@ function _admTab(t, faraScroll){
   p.querySelectorAll('.adm-tabbtn').forEach(b => { const on = b.dataset.tab === t; b.style.color = on ? '#22d3a5' : '#64748b'; b.style.borderBottomColor = on ? '#22d3a5' : 'transparent'; });
   try{ localStorage.setItem('stb_adm_tab', t); }catch(e){}
   if(t === 'legit' && !window._admLegitIncarcat){ window._admLegitIncarcat = true; try{ adminLegit(); }catch(e){} }   // [16.12]
+  if(t === 'stat'){ try{ _gpsCard(); _gpsMeta(); }catch(e){} }   // [16.73]
   if(t === 'stat' && !window._admStatIncarcat){ window._admStatIncarcat = true; try{ incarcaStatisticiAdmin(); }catch(e){} }
   if(t === 'stat' && !window._admAcopIncarcat){ window._admAcopIncarcat = true; try{ adminAcoperire(); }catch(e){} }
   if(t === 'ind' && !window._admIndIncarcat){ window._admIndIncarcat = true; try{ indTabIncarca(); }catch(e){} }
@@ -11861,6 +11862,203 @@ async function adminConsecExcel(){
     x.serii.flatMap(s => s.zile).map(_consData).join(', '), x.serii.map(s => `${s.n} zile: ${_consData(s.de)} → ${_consData(s.la)}`).join(' | ')].map(q).join(';'))));
   const f = new File(['\ufeff' + r.join('\r\n')], `consecutive-${C.luna}${partial ? '-' + (G.length === 1 ? G[0][1].nume : G.length + '-depouri').replace(/[^\wăâîșțĂÂÎȘȚ]+/g, '-') : ''}.csv`, { type: 'text/csv' });
   try{ await _dlFisiere([f]); }catch(e){}
+}
+// [16.73] ── 🛰 Foaia de parcurs din GPS (tramvaie, doar admin; Statistici) ──
+// Serverul citește o dată pe minut pozițiile tramvaielor și ține minte: ieșirea / intrarea în depou,
+// sosirea și plecarea de la capete, golurile de semnal și km. Aici: lista unei zile pe depouri
+// (cu PDF) și foaia fiecărui tramvai (cu PDF).
+window.GPS = window.GPS || { zi:'', dep:'', q:'', d:null, sel:'', err:'' };
+const _GPS_DEP = k => k && k !== '_' ? ((typeof DEPOT_NAMES === 'object' && DEPOT_NAMES[k]) || k) : 'Depou neștiut încă';   // „_” = depoul nu e știut încă
+const _gpsOra = s => s ? new Date(s * 1000).toLocaleTimeString('ro-RO', { timeZone:'Europe/Bucharest', hour:'2-digit', minute:'2-digit', hourCycle:'h23' }) : '—';
+const _gpsKmTxt = m => (Math.round((m || 0) / 100) / 10).toLocaleString('ro-RO', { minimumFractionDigits:1, maximumFractionDigits:1 });
+const _gpsDur = min => min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}` : `${min} min`;
+const _gpsZiTxt = iso => { if(!iso) return ''; const [a, l, z] = iso.split('-').map(Number); const d = new Date(a, l - 1, z); return d.toLocaleDateString('ro-RO', { weekday:'long', day:'numeric', month:'long' }); };
+const _gpsAzi = () => { const d = new Date(Date.now() - 3 * 3600e3); return d.toLocaleDateString('sv-SE', { timeZone:'Europe/Bucharest' }); };   // ziua de lucru începe la 03:00
+// un tramvai, citit din ce a scris serverul: rezumatul + evenimentele în ordine
+function _gpsTram(pl, x){
+  const h = (x && x.h) || {}, E = Object.values((x && x.e) || {}).filter(Array.isArray).sort((a, b) => a[1] - b[1]);
+  const ies = E.filter(e => e[0] === 'I'), intr = E.filter(e => e[0] === 'R'), cap = E.filter(e => e[0] === 'C'), gol = E.filter(e => e[0] === 'G');
+  const ult = E.length ? E[E.length - 1] : null;
+  const ln = Object.entries(h.ln || {}).sort((a, b) => b[1] - a[1]).map(([l]) => String(l).replace(/^l/, ''));
+  if(!ln.length) cap.forEach(c => { if(c[4] && !ln.includes(String(c[4]))) ln.push(String(c[4])); });
+  const golMin = gol.reduce((s, g) => s + Math.round((g[2] - g[1]) / 60), 0);
+  const peLinie = !(ult && ult[0] === 'R');
+  return { pl, nr: h.n ? String(h.n) : pl, dep: h.d || (ies[0] && ies[0][2]) || (intr[0] && intr[0][2]) || '_', E,
+    ies: h.ies || (ies[0] && ies[0][1]) || 0, intr: peLinie ? 0 : (intr.length ? intr[intr.length - 1][1] : 0),
+    ul: h.ul || (ult ? (ult[2] > 1e9 ? ult[2] : ult[1]) : 0), km: h.km || 0, nc: h.nc != null ? h.nc : cap.filter(c => c[5]).length, ln, golMin, peLinie };
+}
+function _gpsLista(){
+  const D = GPS.d; if(!D || !D.v) return [];
+  return Object.entries(D.v).map(([pl, x]) => _gpsTram(pl, x)).filter(t => t.E.length || t.km > 500)
+    .sort((a, b) => (a.ies || a.ul || 9e9) - (b.ies || b.ul || 9e9));
+}
+async function _gpsIncarca(zi){
+  GPS.err = ''; GPS.inc = true; _gpsDeseneaza();
+  try{ GPS.d = await adminCerere({ actiune:'gpsZi', zi: zi || '' }); GPS.zi = GPS.d.zi || zi || ''; }
+  catch(e){ GPS.err = /necunoscut/i.test(e.message || '') ? 'Worker-ul din Cloudflare e mai vechi. Urcă index.js nou.' : String(e.message || e); }
+  GPS.inc = false; _gpsDeseneaza(); _gpsCard();
+}
+// cardul din Statistici
+async function _gpsMeta(){ try{ const r = await adminCerere({ actiune:'gpsZi', zi:'-' }); GPS.meta = r.meta || null; GPS.metaErr = ''; }catch(e){ GPS.metaErr = /necunoscut/i.test(e.message || '') ? 'Worker-ul din Cloudflare e mai vechi (se urcă singur după Merge).' : String(e.message || e); } _gpsCard(); }
+function _gpsCard(){
+  const box = document.getElementById('adm-gps'); if(!box) return;
+  const m = (GPS.d && GPS.d.meta) || GPS.meta;
+  let st = GPS.metaErr ? '⚠ ' + esc(GPS.metaErr) : (m === undefined ? 'Se verifică înregistrarea…' : 'Înregistrarea n-a pornit încă (pornește singură după ce se urcă worker-ul nou).');
+  if(m && m.t){
+    const min = Math.round((Date.now() - m.t) / 60000);
+    st = `Înregistrează din ${new Date(m.start).toLocaleDateString('ro-RO', { day:'2-digit', month:'2-digit' })} ${_gpsOra(Math.round(m.start / 1000))} · ultima citire ${min <= 1 ? 'acum un minut' : 'acum ' + min + ' min'} · ${m.n || 0} tramvaie văzute`;
+    if(min > 10) st += ' · <b style="color:#f59e0b;">⚠ serverul nu mai citește</b>';
+    if(m.er) st += ` · <span style="color:#f87171;">eroare: ${esc(m.er)}</span>`;
+  }
+  box.innerHTML = _admCard('#22d3a5', '🛰 Foaie de parcurs GPS · tramvaie', `
+    <div style="font-size:0.58rem;color:#94a3b8;line-height:1.55;margin-bottom:10px;">Pentru fiecare tramvai, pe zile: când a ieșit și a intrat în depou, la ce oră a ajuns și a plecat de la capete, câți km a mers. Din pozițiile GPS (o dată pe minut, ±1 min), de la pornirea înregistrării; se păstrează 60 de zile.<br><span style="color:#64748b;">${st}</span></div>
+    <button onclick="gpsDeschide()" style="width:100%;padding:11px;border:none;border-radius:10px;background:#22d3a5;color:#04261d;font-size:0.72rem;font-weight:900;cursor:pointer;">🛰 Deschide foaia de parcurs</button>`);
+}
+function gpsDeschide(){
+  document.getElementById('gps-view')?.remove();
+  const v = document.createElement('div');
+  v.id = 'gps-view';
+  v.style.cssText = 'position:fixed;inset:0;z-index:450;background:#0b0f1a;color:#e2e8f0;overflow:auto;-webkit-overflow-scrolling:touch;font-family:var(--font-body);';
+  document.body.appendChild(v);
+  try{ history.pushState({ overlay:'gps' }, '', location.href); }catch(e){}
+  GPS.sel = '';
+  if(GPS.d && GPS.zi) _gpsDeseneaza(); else _gpsIncarca(_gpsAzi());
+}
+function _gpsInapoi(){ if(GPS.sel){ GPS.sel = ''; _gpsDeseneaza(); } else document.getElementById('gps-view')?.remove(); }
+function _gpsAlegeZi(z){ GPS.sel = ''; _gpsIncarca(z); }
+function _gpsDeseneaza(){
+  const v = document.getElementById('gps-view'); if(!v) return;
+  const chip = (on, cul) => `padding:7px 11px;border-radius:14px;border:1px solid ${on ? cul : '#334155'};background:${on ? cul : 'none'};color:${on ? '#04261d' : '#94a3b8'};font-size:0.62rem;font-weight:800;cursor:pointer;white-space:nowrap;`;
+  const sus = (titlu, inapoi) => `<div style="position:sticky;top:0;z-index:2;background:#0b0f1a;border-bottom:1px solid #1e2d47;padding:12px 14px 10px;display:flex;align-items:center;gap:10px;">
+      <button onclick="${inapoi}" style="width:36px;height:36px;border-radius:50%;border:1px solid #334155;background:#111827;color:#e2e8f0;font-size:1rem;cursor:pointer;flex-shrink:0;">‹</button>
+      <div style="flex:1;min-width:0;font-size:0.9rem;font-weight:900;">${titlu}</div></div>`;
+  if(GPS.sel){ v.innerHTML = sus('🛰 Foaia tramvaiului', '_gpsInapoi()') + _gpsFoaieHtml(); return; }
+  const D = GPS.d, zile = (D && D.zile) || [], azi = _gpsAzi(), ieri = new Date(Date.parse(azi + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10);
+  const zi = GPS.zi || azi, alta = zi !== azi && zi !== ieri;
+  let corp = `<div style="padding:12px 14px 30px;">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+      <button onclick="_gpsAlegeZi('${azi}')" style="${chip(zi === azi, '#22d3a5')}">Azi</button>
+      <button onclick="_gpsAlegeZi('${ieri}')" style="${chip(zi === ieri, '#22d3a5')}">Ieri</button>
+      <label style="${chip(alta, '#22d3a5')}position:relative;display:inline-flex;align-items:center;">📅 ${alta ? esc(zi.split('-').reverse().slice(0, 2).join('.')) : 'Altă zi'}<input type="date" value="${esc(zi)}" ${zile[0] ? `min="${zile[0]}"` : ''} max="${azi}" onchange="if(this.value)_gpsAlegeZi(this.value)" style="position:absolute;inset:0;opacity:0;width:100%;"></label>
+    </div>
+    <div style="font-size:0.95rem;font-weight:900;margin:2px 0 2px;text-transform:capitalize;">${esc(_gpsZiTxt(zi))}</div>`;
+  if(GPS.inc){ v.innerHTML = sus('🛰 Foaie de parcurs GPS', '_gpsInapoi()') + corp + '<div style="color:#64748b;font-size:0.7rem;padding:20px 0;">Se încarcă…</div></div>'; return; }
+  if(GPS.err){ v.innerHTML = sus('🛰 Foaie de parcurs GPS', '_gpsInapoi()') + corp + `<div style="color:#f87171;font-size:0.7rem;padding:14px 0;">⚠ ${esc(GPS.err)}</div></div>`; return; }
+  const L = _gpsLista();
+  const grupe = {}; L.forEach(t => (grupe[t.dep] = grupe[t.dep] || []).push(t));
+  const deps = Object.keys(grupe).sort((a, b) => (a === '_' ? 1 : 0) - (b === '_' ? 1 : 0) || _GPS_DEP(a).localeCompare(_GPS_DEP(b), 'ro'));
+  if(GPS.dep && !grupe[GPS.dep]) GPS.dep = '';
+  const q = String(GPS.q || '').trim().toUpperCase().replace(/\s+/g, '');
+  const potriv = t => !q || t.nr.toUpperCase().includes(q) || t.pl.includes(q);
+  const kmTot = L.reduce((s, t) => s + t.km, 0);
+  corp += `<div style="font-size:0.6rem;color:#64748b;margin-bottom:10px;">${L.length} tramvaie · ${_gpsKmTxt(kmTot)} km în total${D && D.meta && D.meta.start && zi === new Date(D.meta.start - 3 * 3600e3).toLocaleDateString('sv-SE', { timeZone:'Europe/Bucharest' }) ? ' · <span style="color:#f59e0b;">înregistrarea a pornit în ziua asta: ieșirile de dinainte lipsesc</span>' : ''}</div>`;
+  if(!L.length){
+    corp += `<div style="background:#111827;border:1px solid #1e2d47;border-radius:12px;padding:16px;font-size:0.68rem;color:#94a3b8;line-height:1.6;">Nu e nimic înregistrat în ziua asta.${zile.length ? ' Zile cu date: ' + zile.slice(-7).map(z => `<a onclick="_gpsAlegeZi('${z}')" style="color:#22d3a5;font-weight:800;cursor:pointer;">${z.split('-').reverse().slice(0, 2).join('.')}</a>`).join(', ') : ' Înregistrarea pornește după ce urci worker-ul nou.'}</div></div>`;
+    v.innerHTML = sus('🛰 Foaie de parcurs GPS', '_gpsInapoi()') + corp; return;
+  }
+  corp += `<div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:8px;">
+      <button onclick="GPS.dep='';_gpsDeseneaza()" style="${chip(!GPS.dep, '#22d3a5')}">Toate</button>
+      ${deps.map(d => `<button onclick="GPS.dep='${d}';_gpsDeseneaza()" style="${chip(GPS.dep === d, '#22d3a5')}">${esc(_GPS_DEP(d).replace(/^Depoul /, ''))} · ${grupe[d].length}</button>`).join('')}
+    </div>
+    <input id="gps-q" value="${esc(GPS.q || '')}" placeholder="Caută tramvaiul (număr sau înmatriculare)" autocomplete="off" oninput="GPS.q=this.value;clearTimeout(window._gpsQt);window._gpsQt=setTimeout(()=>{_gpsDeseneaza();const i=document.getElementById('gps-q');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},250)"
+      style="width:100%;box-sizing:border-box;background:#111827;border:1px solid #334155;border-radius:10px;padding:10px 12px;color:#e2e8f0;font-size:0.72rem;margin-bottom:10px;">`;
+  for(const d of deps){
+    if(GPS.dep && GPS.dep !== d) continue;
+    const T = grupe[d].filter(potriv); if(!T.length) continue;
+    corp += `<div style="display:flex;justify-content:space-between;font-size:0.56rem;color:#64748b;text-transform:uppercase;letter-spacing:0.07em;font-weight:800;margin:12px 2px 6px;"><span>${esc(_GPS_DEP(d))}</span><span>${T.length} tramvaie</span></div>`;
+    corp += T.map(t => `<div onclick="GPS.sel='${t.pl}';_gpsDeseneaza();document.getElementById('gps-view').scrollTop=0;" style="display:flex;align-items:center;gap:10px;background:#111827;border:1px solid #1e2d47;border-radius:11px;padding:9px 11px;margin-bottom:6px;cursor:pointer;">
+        <b style="font-size:0.85rem;font-weight:900;min-width:44px;">${esc(t.nr)}</b>
+        <span style="flex:1;min-width:0;font-size:0.6rem;color:#94a3b8;line-height:1.4;"><b style="color:#e2e8f0;">${t.ies ? _gpsOra(t.ies) : '?'} – ${t.intr ? _gpsOra(t.intr) : (t.peLinie ? (zi === azi ? 'pe linie' : '? (ultima ' + _gpsOra(t.ul) + ')') : '?')}</b>${t.ln.length ? ' · linia ' + esc(t.ln.join(' → ')) : ''} · ${t.nc} ${t.nc === 1 ? 'cursă' : 'curse'}${t.golMin >= 10 ? ` · <span style="color:#f59e0b;">fără semnal ${t.golMin} min</span>` : ''}</span>
+        <b style="font-size:0.72rem;color:#22d3a5;white-space:nowrap;">${_gpsKmTxt(t.km)} km</b></div>`).join('');
+  }
+  corp += `<button onclick="gpsPdfZi()" style="width:100%;margin-top:12px;padding:12px;border:none;border-radius:10px;background:#60a5fa;color:#04111f;font-size:0.72rem;font-weight:900;cursor:pointer;">🖨 Raport PDF (tabel)${GPS.dep ? ' · ' + esc(_GPS_DEP(GPS.dep).replace(/^Depoul /, '')) : ' · toată ziua'}</button>
+    <button onclick="gpsPdfZi(1)" style="width:100%;margin-top:6px;padding:11px;border:1px solid #334155;border-radius:10px;background:#111827;color:#e2e8f0;font-size:0.68rem;font-weight:800;cursor:pointer;">🖨 PDF cu foaia fiecărui tramvai</button>
+    <div style="font-size:0.55rem;color:#64748b;line-height:1.5;margin-top:10px;">Apeși pe un tramvai → foaia lui de parcurs. Orele pot ieși cu ±1 minut. „?” = înregistrarea nu l-a prins (pornită după ce a ieșit, sau fără semnal la intrare).</div></div>`;
+  v.innerHTML = sus('🛰 Foaie de parcurs GPS', '_gpsInapoi()') + corp;
+}
+// rândurile foii unui tramvai (aceleași pe ecran și în PDF)
+function _gpsRanduri(t){
+  const R = [], dep = k => _GPS_DEP(k).replace(/^Depou neștiut încă$/, 'depou');
+  for(let i = 0; i < t.E.length; i++){
+    const e = t.E[i];
+    if(e[0] === 'I') R.push({ fel:'dep', o:e[1], t:`🏠 Iese din ${dep(e[2])}`, s: e[3] ? 'ora aproximativă (fără semnal înainte)' : '' });
+    else if(e[0] === 'R') R.push({ fel:'dep', o:e[1], t:`🏠 Intră în ${dep(e[2])}`, s: e[3] ? 'ora aproximativă (fără semnal)' : '' });
+    else if(e[0] === 'G') R.push({ fel:'gol', o:e[1], t:`⚠ Fără semnal GPS până la ${_gpsOra(e[2])}`, s:`${Math.round((e[2] - e[1]) / 60)} min · km socotiți între cele două poziții` });
+    else if(e[0] === 'C'){
+      const sta = e[2] ? Math.round((e[2] - e[1]) / 60) : 0;
+      const parti = [];
+      if(e[5]) parti.push(`cursa ${_gpsDur(e[5])} · ${_gpsKmTxt(e[6] * 100)} km`);
+      if(e[4]) parti.push('linia ' + e[4]);
+      parti.push(e[2] ? `pleacă ${_gpsOra(e[2])}${sta ? ` · ${sta} min la capăt` : ''}` : 'încă la capăt / n-a plecat');
+      R.push({ fel:'cap', o:e[1], t:`🚩 Ajunge la ${e[3] || 'capăt'}`, s: parti.join(' · '), pl: e[2] });
+    }
+  }
+  return R;
+}
+function _gpsFoaieHtml(){
+  const x = GPS.d && GPS.d.v && GPS.d.v[GPS.sel]; if(!x) return '<div style="padding:20px;color:#64748b;">Tramvaiul nu mai e în listă.</div>';
+  const t = _gpsTram(GPS.sel, x), R = _gpsRanduri(t);
+  const cel = (et, val) => `<div style="background:#0b0f1a;border:1px solid #1e2d47;border-radius:9px;padding:7px 9px;"><div style="font-size:0.5rem;color:#64748b;text-transform:uppercase;letter-spacing:0.05em;font-weight:800;">${et}</div><div style="font-size:1.05rem;font-weight:900;">${val}</div></div>`;
+  const cul = { dep:'#a78bfa', cap:'#22d3a5', gol:'#f59e0b' };
+  return `<div style="padding:12px 14px 30px;">
+    <div style="background:#111827;border:1px solid #1e2d47;border-radius:12px;padding:11px;">
+      <div style="font-size:0.95rem;font-weight:900;">🚋 ${esc(t.nr)}${t.ln.length ? ' · linia ' + esc(t.ln.join(' → ')) : ''}</div>
+      <div style="font-size:0.58rem;color:#64748b;margin-top:2px;text-transform:capitalize;">${esc(_gpsZiTxt(GPS.zi))} · ${esc(_GPS_DEP(t.dep))} · ${esc(t.pl)}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:9px;">
+        ${cel('Ieșit din depou', t.ies ? _gpsOra(t.ies) : '?')}${cel('Intrat în depou', t.intr ? _gpsOra(t.intr) : (t.peLinie ? 'pe linie' : '?'))}
+        ${cel('Km în ziua asta', _gpsKmTxt(t.km))}${cel('Curse', t.nc)}
+      </div>
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:0.52rem;color:#64748b;text-transform:uppercase;letter-spacing:0.07em;font-weight:800;margin:14px 2px 4px;"><span>Pe ore</span><span>${R.length} înregistrări</span></div>
+    ${R.length ? R.map(r => `<div style="display:flex;gap:9px;padding:7px 2px;border-bottom:1px solid #1e2d47;align-items:flex-start;">
+      <span style="font-family:monospace;font-weight:900;font-size:0.78rem;width:42px;flex-shrink:0;color:${cul[r.fel]};">${_gpsOra(r.o)}</span>
+      <span style="flex:1;font-size:0.7rem;line-height:1.4;${r.fel === 'gol' ? 'color:#f59e0b;' : ''}">${esc(r.t)}${r.s ? `<span style="display:block;font-size:0.58rem;color:#64748b;">${esc(r.s)}</span>` : ''}</span></div>`).join('')
+      : '<div style="font-size:0.65rem;color:#64748b;padding:10px 2px;">Doar km, fără capete sau depou în ziua asta.</div>'}
+    <button onclick="gpsPdfTram()" style="width:100%;margin-top:14px;padding:12px;border:none;border-radius:10px;background:#60a5fa;color:#04111f;font-size:0.72rem;font-weight:900;cursor:pointer;">🖨 Foaia de parcurs PDF</button>
+    <div style="font-size:0.55rem;color:#64748b;line-height:1.5;margin-top:10px;">Poziția se citește o dată pe minut: orele pot ieși cu ±1 min. Km se măsoară pe traseul liniei. GPS-ul știe tramvaiul, nu cine l-a condus.</div></div>`;
+}
+// ── PDF (prin ecranul de raport al aplicației: „Salvează PDF” / „Descarcă”) ──
+const _gpsPdfCss = { th:'text-align:left;padding:5px 6px;background:#f1f5f9;border:1px solid #cbd5e1;font-size:10px;color:#334155;', td:'padding:4px 6px;border:1px solid #e2e8f0;font-size:10.5px;vertical-align:top;' };
+function _gpsPdfAntet(titlu, sub){ return `<div style="text-align:center;margin-bottom:12px;padding-bottom:10px;border-bottom:2px solid #0ea882;"><div style="font-size:17px;font-weight:800;color:#0f172a;">${titlu}</div><div style="font-size:11px;color:#64748b;margin-top:3px;">${sub}</div></div>`; }
+function _gpsPdfNota(){ return `<div style="font-size:9px;color:#64748b;margin-top:10px;line-height:1.5;">Din pozițiile GPS ale tramvaielor, citite o dată pe minut (orele ±1 min). Km măsurați pe traseul liniei. Program STB · generat ${new Date().toLocaleString('ro-RO', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' })}.</div>`; }
+function _gpsPdfTramCorp(t){
+  const { th, td } = _gpsPdfCss, R = _gpsRanduri(t);
+  return `<div style="break-inside:avoid-page;margin-bottom:8px;"><table style="width:100%;border-collapse:collapse;margin-bottom:8px;"><tr>
+      <td style="${td}"><b>Tramvaiul</b><br>${esc(t.nr)} · ${esc(t.pl)}</td><td style="${td}"><b>Depoul</b><br>${esc(_GPS_DEP(t.dep))}</td><td style="${td}"><b>Linia</b><br>${esc(t.ln.join(', ') || '—')}</td>
+      <td style="${td}"><b>Ieșit din depou</b><br>${t.ies ? _gpsOra(t.ies) : '—'}</td><td style="${td}"><b>Intrat în depou</b><br>${t.intr ? _gpsOra(t.intr) : (t.peLinie ? '— (ultima poziție ' + _gpsOra(t.ul) + ')' : '—')}</td>
+      <td style="${td}"><b>Curse</b><br>${t.nc}</td><td style="${td}"><b>Km</b><br>${_gpsKmTxt(t.km)}</td></tr></table>
+    <table style="width:100%;border-collapse:collapse;"><thead><tr><th style="${th}width:52px;">Ora</th><th style="${th}">Ce s-a întâmplat</th><th style="${th}">Detalii</th></tr></thead><tbody>
+    ${R.map(r => `<tr style="break-inside:avoid;"><td style="${td}font-weight:700;">${_gpsOra(r.o)}</td><td style="${td}">${esc(r.t.replace(/^\S+\s/, ''))}</td><td style="${td}color:#475569;">${esc(r.s || '')}</td></tr>`).join('') || `<tr><td colspan="3" style="${td}color:#64748b;">Fără evenimente.</td></tr>`}
+    </tbody></table></div>`;
+}
+function _gpsPdfArata(titlu, corp, fisier){
+  const html = `<!DOCTYPE html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(titlu)} · Program STB</title>
+    <style>@page{size:A4;margin:10mm 8mm;}body{-webkit-print-color-adjust:exact;print-color-adjust:exact;}</style></head>
+    <body style="font-family:Arial,Helvetica,sans-serif;color:#1e293b;padding:16px;">${corp}</body></html>`;
+  arataRaport(html, corp, [], titlu, true, fisier);
+}
+function gpsPdfTram(){
+  const x = GPS.d && GPS.d.v && GPS.d.v[GPS.sel]; if(!x) return;
+  const t = _gpsTram(GPS.sel, x);
+  const titlu = `Foaie de parcurs GPS · tramvaiul ${t.nr}`;
+  _gpsPdfArata(titlu, _gpsPdfAntet(`🚋 ${esc(titlu)}`, esc(_gpsZiTxt(GPS.zi)) + ' · ' + esc(GPS.zi.split('-').reverse().join('.'))) + _gpsPdfTramCorp(t) + _gpsPdfNota(), `Foaie_parcurs_${t.nr}_${GPS.zi}.html`);
+}
+function gpsPdfZi(foi){   // foi = 1: după tabel, foaia fiecărui tramvai
+  const { th, td } = _gpsPdfCss;
+  const L = _gpsLista().filter(t => !GPS.dep || t.dep === GPS.dep);
+  if(!L.length) return;
+  const grupe = {}; L.forEach(t => (grupe[t.dep] = grupe[t.dep] || []).push(t));
+  const titlu = `Foaie de parcurs GPS · ${GPS.dep ? _GPS_DEP(GPS.dep) : 'toate depourile'}`;
+  let corp = _gpsPdfAntet(`🛰 ${esc(titlu)}`, `${esc(_gpsZiTxt(GPS.zi))} · ${esc(GPS.zi.split('-').reverse().join('.'))} · ${L.length} tramvaie · ${_gpsKmTxt(L.reduce((s, t) => s + t.km, 0))} km`);
+  for(const d of Object.keys(grupe).sort((a, b) => (a === '_' ? 1 : 0) - (b === '_' ? 1 : 0) || _GPS_DEP(a).localeCompare(_GPS_DEP(b), 'ro'))){
+    const T = grupe[d];
+    corp += `<div style="break-inside:avoid-page;font-size:13px;font-weight:800;color:#0f172a;margin:12px 0 5px;">${esc(_GPS_DEP(d))} <span style="font-size:10px;color:#94a3b8;font-weight:400;">${T.length} tramvaie · ${_gpsKmTxt(T.reduce((s, t) => s + t.km, 0))} km</span></div>
+      <table style="width:100%;border-collapse:collapse;"><thead><tr><th style="${th}">Tramvai</th><th style="${th}">Înmatriculare</th><th style="${th}">Linia</th><th style="${th}">Ieșit</th><th style="${th}">Intrat</th><th style="${th}text-align:center;">Curse</th><th style="${th}text-align:right;">Km</th><th style="${th}">Fără semnal</th></tr></thead><tbody>
+      ${T.map(t => `<tr style="break-inside:avoid;"><td style="${td}font-weight:700;">${esc(t.nr)}</td><td style="${td}">${esc(t.pl)}</td><td style="${td}">${esc(t.ln.join(', ') || '—')}</td><td style="${td}">${t.ies ? _gpsOra(t.ies) : '—'}</td><td style="${td}">${t.intr ? _gpsOra(t.intr) : '— (ult. ' + _gpsOra(t.ul) + ')'}</td><td style="${td}text-align:center;">${t.nc}</td><td style="${td}text-align:right;font-weight:700;">${_gpsKmTxt(t.km)}</td><td style="${td}">${t.golMin ? t.golMin + ' min' : ''}</td></tr>`).join('')}
+      </tbody></table>`;
+  }
+  if(foi) for(const t of L) corp += `<div style="break-before:page;page-break-before:always;font-size:13px;font-weight:800;color:#0f172a;margin:14px 0 6px;padding-top:6px;border-top:2px solid #e2e8f0;">🚋 Tramvaiul ${esc(t.nr)}</div>` + _gpsPdfTramCorp(t);
+  _gpsPdfArata(titlu, corp + _gpsPdfNota(), `Foaie_parcurs_${GPS.dep && GPS.dep !== '_' ? GPS.dep : 'toate'}_${GPS.zi}.html`);
 }
 // [16.5] ── 🚋 Cine lucrează pe linie (Repartiz., doar admin) ──
 // Scrii linia și alegi ziua: toate turele liniei, de la toate depourile / autobazele, cu orele zilei
@@ -14294,6 +14492,8 @@ async function showAdminPanel() {
 
       <div class="adm-tab" data-tab="stat">
 <!-- STATISTICI — se încarcă asincron în containerul de mai jos -->
+      <!-- [16.73] foaia de parcurs din GPS (tramvaie) -->
+      <div id="adm-gps" style="background:#0b0f1a;border:1px solid #1e2d47;border-radius:14px;padding:14px;margin-bottom:14px;"></div>
       <div id="admin-stats" style="background:#0b0f1a;border:1px solid #1e2d47;border-radius:14px;padding:14px;margin-bottom:14px;">
         <div style="font-size:0.6rem;color:#475569;text-align:center;padding:10px 0;">Se încarcă statisticile…</div>
       </div>
@@ -15670,7 +15870,7 @@ let DB_VICTORIA   = {zl:{},we:{}};
 let DB_LOADED = false;
 // ── Versiunea aplicației — se vede discret lângă titlu, ca să știi sigur
 // că rulează ultimul fișier urcat. Crește la fiecare index.html nou.
-const APP_VERSION = '16.72';   // [16.72] Mers live: numărul dat de TPBI pentru fiecare tramvai (ex. B15466 = 417) e luat ca sigur, iar „vehiculul” fără înmatriculare cu același număr nu mai apare (nici ca „417?”). [16.71] Mers live: același tramvai nu mai apare de două ori pe linie (ex. 411 pe linia 1) — TPBI trimitea și un „vehicul” fără înmatriculare cu același număr; rămâne cel adevărat. [16.70] Panou → Repartiz.: totul pe depouri și autobaze, pe luna aleasă — un rând pentru fiecare (✓ urcată · 📥 primită, de urcat · ✕ lipsă), sus câte sunt urcate și „Amintește celor care lipsesc”; apeși pe rând și vezi ce a trimis colegul și foaia urcată; indicatorii / altceva primite stau separat, uneltele strânse jos. [16.69] Indicatori de ore mai simpli: alegi depoul / autobaza din carduri și ești direct în ea; vezi și schimbi turele în același loc (cu orele fiecărui schimb, la capăt / din garaj); data și anunțul se aleg la „Publică”. [16.68] Mai rapidă: aplicația instalată pornește pe loc din copia indicatorilor (fișierul nou vine în spate); fonturile nu mai opresc afișarea; ~50 KB de cod nefolosit scos; pozele din ghid în fișiere separate. [16.67] Pontaj: mai multe blocări (și def. tehnice) în aceeași zi — „➕ Încă o blocare”, minutele se adună singure; la program se pune doar ce trece de retragere. [16.66] Schimbul ales de om contează: numărul de pe foaie nu mai stă „în așteptare” când schimbul ales e altul decât pe foaie (cei care așteaptă așa intră singuri). [16.65] Acasă: cardul „Știri despre STB” scos. [16.64] Radio: posturile mari întâi (după audiență), + Nostalgia Radio, steluța mai ușor de nimerit, ținut apăsat → meniu. [16.63] Statistici: la „Pe ce linii ai fost” apar și orele pe fiecare linie (17 zile / 135h 40m). [16.62] Legitimații: numele citit greșit se corectează (la „Dispozitiv nou” și din fișă); scrisul cardului căutat mai bine; fără „alt număr” fals. [16.61] Chat: numele nu mai e cerut la fiecare intrare (se ia înapoi după numărul de serviciu; memoria plină nu mai oprește salvarea). [16.60] Legitimații: la „Nu e el” și „Altă poză” adminul îi poate scrie colegului (motive gata scrise); mesajul apare pe telefonul lui. [16.59] chat: fundal cu desene subțiri STB; iarna fulgi, om de zăpadă, brad, cadou, tramvai cu căciulă. [16.58] pozele de sezon: iarnă (decembrie–februarie) în antet și pe ecranul „Alege tipul vehiculului”; se schimbă singure după lună. [16.57] „telefon identic” (același model + aceeași rețea) al altui om, cu telefonul lui, nu mai e alertă la Rezolvă: rând gri ascuns; în fișă „seamănă · alt om”. [16.56] Rezolvă: adminul îi răspunde colegului „în așteptare” (doar pe telefonul lui); după aprobare discuția trece la Mesaje. [16.55] Colegi → Numere verificate cu repartizarea ține cont de legitimație: cei cu 🪪 nu mai apar la „nu apar pe foaie” cu propuneri de alt număr (au listă separată, scurtă) și nici la „programul altcuiva”; 🪪 / „fără 🪪” lângă numere la dubluri și la depou greșit. · [16.54] Antet: butonul 👥 (programul colegilor) nu mai cade pe rândul 2 când Admin are bulină — rândul se strânge singur (fără cuvântul „Depou”, apoi fără 📍). · [16.53] Depoul / autobaza din antet arată ca un buton (📍 … ▾) și apare și în meniul ⋯: „📍 Schimbă depoul / autobaza” (cu unde ești acum). Colegii mutați la altă autobază nu găseau de unde se schimbă. · [16.52] Indicatori autobuze: turele de pe foaie care în aplicație sunt la altă autobază nu mai sunt doar „Sărite” — se văd cu orele de acum și cele de pe foaie, iar adminul le mută cu „↪ Mută-le la …” (în listă apar ca „mutat de la …”). · [16.51] Cererea „număr folosit” trimisă la admin se uită după 7 zile: o cerere veche rămasă în browser (ex. Chrome deschis din Facebook) nu mai ascunde „Scanează legitimația” și nu mai arată caseta mare „Telefonul tău își șterge datele”. · [16.50] Ziua cu detașare se poate modifica: „Intrat în depou la”, suplimentarul și orele schimbate de mână (start / sosire) se păstrează la Salvează (înainte se pierdeau); „Modifică orele manual” pornește de la orele detașării. · [16.49] Telefon cu număr pus, dar neînregistrat pe el (date șterse, deschis din alt loc): la deschidere, la notificări și la salvare apare ecranul „Telefonul nu mai e recunoscut” cu legitimația / cererea, în loc de eroarea „Telefonul nu e înregistrat pe numărul ăsta”. · [16.48] Depoul Colentina, linia 5: accesul e la Aeroport Băneasa (schimbul 1 la toate turele, zi de lucru și weekend, și schimbul 2 la turele care ies din depou). · [16.47] În fereastra zilei, butoanele ‹ › trec la ziua de dinainte / de după fără să închizi fereastra (și peste lună; calendarul din spate trece la luna zilei). Dacă ai schimbat ceva fără să salvezi, aplicația întreabă dacă salvezi. · [16.46] Colegi → Unelte: caseta „⛔ Telefoane respinse” cu toate telefoanele respinse pe toate numerele (numărul, telefonul, când, de ce, cu cine a fost confundat, dacă e și blocat), filtre după motiv și „↺ Anulează respingerea” / „Fișa” pe fiecare rând. · [16.45] În fișa numărului, caseta „⛔ Telefoane respinse”: ce telefon a fost respins pe număr, când și de ce, cu „↺ Anulează respingerea”. Telefonul nu intră singur, doar poate încerca din nou (legitimația sau aprobarea adminului). · [16.44] Legitimația STB cu logo verde (numărul scris cu verde lângă nume) se citește: aplicația caută separat cerneala verde, fără banda albastră a cardului; și când litera din nume trece peste prima cifră. · [16.43] Legitimația tocită, murdară sau cu soare pe ea se recunoaște mai ușor drept card: ajung și bucăți din scrisul ei („DUCATOR”, „GENERALA”, „AUTOBUZ”, „TRAMVAI”…), nu doar „CARD DE IDENTITATE” întreg. · [16.42] Legitimația pozată foarte de aproape (numărul albastru lipit de logo, pe cardul vechi RATB) se citește: aplicația desparte numărul de logo și de banda colorată și îl citește singur. Sfatul de la cameră spune acum să se vadă tot cardul. · [16.41] Legitimația veche RATB (numărul albastru-deschis sub logo) se citește: aplicația caută separat cerneala albastră și o înnegrește, ca logoul mai închis să nu „acopere” numărul. · [16.40] „Număr deja folosit”: întâi „🪪 Scanează legitimația” (mare), apoi „📱 Vreau încă un dispozitiv” (cod sau legitimație); avertismentul „își șterge datele” e un rând mic, care se deschide la atingere; după intrarea cu legitimația omul află că telefonul vechi e încă pe număr și unde îl scoate. · (notele mai vechi: în istoria din GitHub)
+const APP_VERSION = '16.73';   // [16.73] Panou → Statistici: „🛰 Foaie de parcurs GPS” pentru tramvaie — serverul citește o dată pe minut pozițiile și ține minte, pentru fiecare tramvai și zi, ieșirea / intrarea în depou, sosirea și plecarea de la capete (cu durata și km fiecărei curse), golurile de semnal și km totali; lista zilei pe depouri, foaia fiecărui tramvai și raport PDF. De acum înainte, păstrat 60 de zile. [16.72] Mers live: numărul dat de TPBI pentru fiecare tramvai (ex. B15466 = 417) e luat ca sigur, iar „vehiculul” fără înmatriculare cu același număr nu mai apare (nici ca „417?”). [16.71] Mers live: același tramvai nu mai apare de două ori pe linie (ex. 411 pe linia 1) — TPBI trimitea și un „vehicul” fără înmatriculare cu același număr; rămâne cel adevărat. [16.70] Panou → Repartiz.: totul pe depouri și autobaze, pe luna aleasă — un rând pentru fiecare (✓ urcată · 📥 primită, de urcat · ✕ lipsă), sus câte sunt urcate și „Amintește celor care lipsesc”; apeși pe rând și vezi ce a trimis colegul și foaia urcată; indicatorii / altceva primite stau separat, uneltele strânse jos. [16.69] Indicatori de ore mai simpli: alegi depoul / autobaza din carduri și ești direct în ea; vezi și schimbi turele în același loc (cu orele fiecărui schimb, la capăt / din garaj); data și anunțul se aleg la „Publică”. [16.68] Mai rapidă: aplicația instalată pornește pe loc din copia indicatorilor (fișierul nou vine în spate); fonturile nu mai opresc afișarea; ~50 KB de cod nefolosit scos; pozele din ghid în fișiere separate. [16.67] Pontaj: mai multe blocări (și def. tehnice) în aceeași zi — „➕ Încă o blocare”, minutele se adună singure; la program se pune doar ce trece de retragere. [16.66] Schimbul ales de om contează: numărul de pe foaie nu mai stă „în așteptare” când schimbul ales e altul decât pe foaie (cei care așteaptă așa intră singuri). [16.65] Acasă: cardul „Știri despre STB” scos. [16.64] Radio: posturile mari întâi (după audiență), + Nostalgia Radio, steluța mai ușor de nimerit, ținut apăsat → meniu. [16.63] Statistici: la „Pe ce linii ai fost” apar și orele pe fiecare linie (17 zile / 135h 40m). [16.62] Legitimații: numele citit greșit se corectează (la „Dispozitiv nou” și din fișă); scrisul cardului căutat mai bine; fără „alt număr” fals. [16.61] Chat: numele nu mai e cerut la fiecare intrare (se ia înapoi după numărul de serviciu; memoria plină nu mai oprește salvarea). [16.60] Legitimații: la „Nu e el” și „Altă poză” adminul îi poate scrie colegului (motive gata scrise); mesajul apare pe telefonul lui. [16.59] chat: fundal cu desene subțiri STB; iarna fulgi, om de zăpadă, brad, cadou, tramvai cu căciulă. [16.58] pozele de sezon: iarnă (decembrie–februarie) în antet și pe ecranul „Alege tipul vehiculului”; se schimbă singure după lună. [16.57] „telefon identic” (același model + aceeași rețea) al altui om, cu telefonul lui, nu mai e alertă la Rezolvă: rând gri ascuns; în fișă „seamănă · alt om”. [16.56] Rezolvă: adminul îi răspunde colegului „în așteptare” (doar pe telefonul lui); după aprobare discuția trece la Mesaje. [16.55] Colegi → Numere verificate cu repartizarea ține cont de legitimație: cei cu 🪪 nu mai apar la „nu apar pe foaie” cu propuneri de alt număr (au listă separată, scurtă) și nici la „programul altcuiva”; 🪪 / „fără 🪪” lângă numere la dubluri și la depou greșit. · [16.54] Antet: butonul 👥 (programul colegilor) nu mai cade pe rândul 2 când Admin are bulină — rândul se strânge singur (fără cuvântul „Depou”, apoi fără 📍). · [16.53] Depoul / autobaza din antet arată ca un buton (📍 … ▾) și apare și în meniul ⋯: „📍 Schimbă depoul / autobaza” (cu unde ești acum). Colegii mutați la altă autobază nu găseau de unde se schimbă. · [16.52] Indicatori autobuze: turele de pe foaie care în aplicație sunt la altă autobază nu mai sunt doar „Sărite” — se văd cu orele de acum și cele de pe foaie, iar adminul le mută cu „↪ Mută-le la …” (în listă apar ca „mutat de la …”). · [16.51] Cererea „număr folosit” trimisă la admin se uită după 7 zile: o cerere veche rămasă în browser (ex. Chrome deschis din Facebook) nu mai ascunde „Scanează legitimația” și nu mai arată caseta mare „Telefonul tău își șterge datele”. · [16.50] Ziua cu detașare se poate modifica: „Intrat în depou la”, suplimentarul și orele schimbate de mână (start / sosire) se păstrează la Salvează (înainte se pierdeau); „Modifică orele manual” pornește de la orele detașării. · [16.49] Telefon cu număr pus, dar neînregistrat pe el (date șterse, deschis din alt loc): la deschidere, la notificări și la salvare apare ecranul „Telefonul nu mai e recunoscut” cu legitimația / cererea, în loc de eroarea „Telefonul nu e înregistrat pe numărul ăsta”. · [16.48] Depoul Colentina, linia 5: accesul e la Aeroport Băneasa (schimbul 1 la toate turele, zi de lucru și weekend, și schimbul 2 la turele care ies din depou). · [16.47] În fereastra zilei, butoanele ‹ › trec la ziua de dinainte / de după fără să închizi fereastra (și peste lună; calendarul din spate trece la luna zilei). Dacă ai schimbat ceva fără să salvezi, aplicația întreabă dacă salvezi. · [16.46] Colegi → Unelte: caseta „⛔ Telefoane respinse” cu toate telefoanele respinse pe toate numerele (numărul, telefonul, când, de ce, cu cine a fost confundat, dacă e și blocat), filtre după motiv și „↺ Anulează respingerea” / „Fișa” pe fiecare rând. · [16.45] În fișa numărului, caseta „⛔ Telefoane respinse”: ce telefon a fost respins pe număr, când și de ce, cu „↺ Anulează respingerea”. Telefonul nu intră singur, doar poate încerca din nou (legitimația sau aprobarea adminului). · [16.44] Legitimația STB cu logo verde (numărul scris cu verde lângă nume) se citește: aplicația caută separat cerneala verde, fără banda albastră a cardului; și când litera din nume trece peste prima cifră. · [16.43] Legitimația tocită, murdară sau cu soare pe ea se recunoaște mai ușor drept card: ajung și bucăți din scrisul ei („DUCATOR”, „GENERALA”, „AUTOBUZ”, „TRAMVAI”…), nu doar „CARD DE IDENTITATE” întreg. · [16.42] Legitimația pozată foarte de aproape (numărul albastru lipit de logo, pe cardul vechi RATB) se citește: aplicația desparte numărul de logo și de banda colorată și îl citește singur. Sfatul de la cameră spune acum să se vadă tot cardul. · [16.41] Legitimația veche RATB (numărul albastru-deschis sub logo) se citește: aplicația caută separat cerneala albastră și o înnegrește, ca logoul mai închis să nu „acopere” numărul. · [16.40] „Număr deja folosit”: întâi „🪪 Scanează legitimația” (mare), apoi „📱 Vreau încă un dispozitiv” (cod sau legitimație); avertismentul „își șterge datele” e un rând mic, care se deschide la atingere; după intrarea cu legitimația omul află că telefonul vechi e încă pe număr și unde îl scoate. · (notele mai vechi: în istoria din GitHub)
 // [3.0]   // [3.0] repartizarea urcată desfăcută pe autobaze, amintire pe autobaze, fără rândul vechi Troleibuze; [2.9] blocarea definitivă prinde și telefonul (și cu alt număr); [2.8] autobuze: fără „Ultimele ture” deasupra formularului; [2.7] verificare completă: securitate worker, ștergerea după 6 luni, copii offline, N117 salvat corect, Înapoi; [2.6] „unde lucrează” după repartizare și zilele din ultimele 2 luni, nu după marcajul telefonului; [2.5] zilele de pe alte depouri se pot șterge (fișă + listă pentru toți); [2.4] liniile de noapte: 517 se arată N117 peste tot, PDF „Bucureștii Noi” recunoscut corect; [2.3] admin 2: coleg cu acces la tot panoul, cu codul lui, jurnal, cod nou / taie accesul; [2.2] indicatori: calendar propriu pentru „intră în vigoare”, avertizare fără dată; [2.1] două feluri de blocare (număr greșit / definitiv), banda se plimbă și pe iPhone cu „Reducere mișcare”; [2.0] „Scrie-i adminului” la număr folosit / blocat, rezolvare dintr-o apăsare, fără numărul de telefon; [1.9] banda: „Scrie-i adminului” la apăsare; [1.8] pozele trimise la admin: rezoluție întreagă, una câte una; [1.7] confidențialitatea: butonul jos în meniul 💾, pagina mereu proaspătă; [1.6] confidențialitate, scrie-i adminului, erori raportate; [1.5] Statistici: totalul sus, depourile, colegi noi jos; [1.4] admin: casete care se strâng la loc, banda în Mesaje; [1.3] ✕ pe foile de jos (Trimite la admin, Ora de pe indicator); [1.2] banda de avertizare, trimite foaia la admin, colegi noi, FB pe poză, Susține pe Acasă; [1.1] de aici crește la fiecare livrare; [1.0] numerotare resetată din nou la cererea ei (după 11.47); [2.0] prima resetare, după 19.14
 // [v5.4] tab Acasă, anunțuri care rămân pe ecran, săptămâna strânsă, cardul lunii
 // [v5.5] ștergerea de pe telefon se face pe depouri, bifate de om
@@ -22632,6 +22832,7 @@ function _handleBackButton(){
   if(document.getElementById('raport-view')){ document.getElementById('raport-view').remove(); try{ document.getElementById('raport-print-css')?.remove(); }catch(e){} return; }
   if(document.getElementById('ind-tur')){ document.getElementById('ind-tur').remove(); return; }
   if(document.getElementById('ind-editor')){ try{ indInchide(); }catch(e){ document.getElementById('ind-editor')?.remove(); } return; }
+  if(document.getElementById('gps-view')){ _gpsInapoi(); return; }   // [16.73]
   if(document.getElementById('admin-panel')){ document.getElementById('admin-panel').remove(); return; }
   if(document.getElementById('det-overlay')?.classList.contains('active')){ closeDetasare(); return; }   // [7.4]
   if(document.getElementById('special-modal')?.classList.contains('active')){ closeSpecial(); return; }
@@ -22670,7 +22871,7 @@ window.addEventListener('popstate', function(){
     document.getElementById('mp-root') ||
     (()=>{ const c = document.getElementById('chat-overlay'); return !!(c && c.style.display !== 'none'); })() ||   // [2.7] înainte era „adevărat” și fără chat
     document.getElementById('raport-view') || document.getElementById('ind-tur') || document.getElementById('ind-editor') ||
-    document.getElementById('admin-panel') ||
+    document.getElementById('gps-view') || document.getElementById('admin-panel') ||   // [16.73] gps-view
     document.getElementById('modal')?.classList.contains('active') ||
     document.getElementById('exp-overlay')?.classList.contains('active') ||
     document.getElementById('copy-banner');
