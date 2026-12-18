@@ -7,4 +7,5 @@ compatibility_flags = ["nodejs_compat"]
 # coadă de build-uri ca GitHub Actions — de asta poate rula la fiecare 5
 # minute, punctual, în loc de o dată pe oră cu întârzieri variabile.
 [triggers]
-crons = ["*/5 * * * *"]
+# [16.73] + o dată pe minut: foaia de parcurs GPS a tramvaielor (doar _gpsMinut)
+crons = ["*/5 * * * *", "* * * * *"]
