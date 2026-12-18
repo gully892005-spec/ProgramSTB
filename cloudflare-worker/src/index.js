@@ -4864,30 +4864,32 @@ async function _gpsMinut(env) {
       const pc = Number(x.t) || Number(x.p) || 0;
       if (tip === 11 || (pc >= 5000 && pc < 8000)) continue;                       // troleibuz
       if (x.r && !_TRAM_RUTE.has(x.r) && tip != null && tip !== 0) continue;        // autobuz
-      obs.set(k, { la: x.la, lo: x.lo, ts: ts0(x.ts), r: _TRAM_RUTE.has(x.r) ? x.r : '', cu: !!(x.r && _TRAM_RUTE.has(x.r)), n: pc > 0 && pc < 100000 ? pc : 0 });
+      obs.set(k, { la: x.la, lo: x.lo, ts: ts0(x.ts), r: _TRAM_RUTE.has(x.r) ? x.r : '', cu: !!(x.r && _TRAM_RUTE.has(x.r)), n: Number(x.t) > 0 ? Number(x.t) : 0,
+        p: String(x.p || '').slice(0, 12), t: Number(x.t) > 0 ? Number(x.t) : 0 });   // [16.76] p = codul aparatului GPS (nu numărul tramvaiului!), t = codul din evidență
     }
     for (const o of tp) {
       const k = _plNorm(o.nr); if (!/^B\d{5}$/.test(k) || !isFinite(o.la) || !isFinite(o.lo)) continue;
       const tram = _TRAM_RUTE.has(o.r), m = obs.get(k), ts = ts0(o.ts), lab = Number(o.lab) > 0 ? Number(o.lab) : 0;
       if (lab >= 5000 && lab < 8000) continue;
       if (o.r && !tram && !m) continue;
-      const y = m || { la: o.la, lo: o.lo, ts, r: '', cu: false, n: 0 };
+      const y = m || { la: o.la, lo: o.lo, ts, r: '', cu: false, n: 0, p: '', t: 0 };
       if (!m || ts > m.ts) { y.la = o.la; y.lo = o.lo; y.ts = ts; }
-      if (tram) { y.r = o.r; if (o.trip) y.cu = true; }
-      if (lab) y.n = lab;
+      if (tram) { y.r = o.r; y.tp = 1; if (o.trip) y.cu = true; }   // [16.76] tp: linia vine de la TPBI (sigură)
+      if (lab) { y.n = lab; y.tl = lab; }
       obs.set(k, y);
     }
     // ── 2. fiecare tramvai ──
     const ev = (z, k, cheie, arr) => { W[`gps/zi/${z}/${k}/e/${cheie}`] = arr; };
-    const antet = (k, v) => ({ n: v.n || 0, d: v.dd || v.dn || '', ies: v.ies || 0, intr: v.intr || 0, km: Math.round(v.km || 0), ul: v.ts || 0, ln: v.ln || {}, nc: v.nc || 0 });
+    const antet = (k, v) => ({ n: v.n || 0, p: v.p || '', t: v.t || 0, tl: v.tl || 0, d: v.dd || v.dn || '', ies: v.ies || 0, intr: v.intr || 0, km: Math.round(v.km || 0), ul: v.ts || 0, ln: v.ln || {}, nc: v.nc || 0 });
     const minut = new Date(Date.now()).getUTCMinutes(), laCinci = minut % 5 === 0;
     let vazute = 0;
     for (const [k, o] of obs) {
       let v = S.v[k];
       if (!v) { if (!o.r) continue; v = S.v[k] = { s: '', z: '', km: 0, ln: {}, nc: 0 }; }   // îl știm drept tramvai abia când merge pe o linie de tramvai
       if (o.n) v.n = o.n;
+      if (o.p) v.p = o.p; if (o.t) v.t = o.t; if (o.tl) v.tl = o.tl;
+      if (v.n && o.p && String(v.n) === o.p && !v.t && !v.tl) v.n = 0;   // [16.76] până la 16.75, codul GPS (ex. 64) ajungea număr de tramvai   // [16.76] aplicația alege numărul ca la Mers live
       if (!v.ln || typeof v.ln !== 'object') v.ln = {};   // Firebase nu păstrează obiectele goale
-      if (o.r) v.r = o.r;
       if (!o.ts || (v.ts && o.ts <= v.ts)) continue;                                       // nicio poziție nouă
       if (o.ts < acumS - 3 * 3600) continue;                                               // poziție veche de ore
       const z = _gpsZi(o.ts);
@@ -4902,7 +4904,15 @@ async function _gpsMinut(env) {
       const x = o.lo * GPS_GX, y = o.la * GPS_GY, dS = _gpsLaSine(F, x, y);
       const misca = drept >= 100;
       const pe = dS <= 50 || (o.cu && misca && dS <= 1500), afara = dS > 80 && !(o.cu && misca);
-      const L = F[o.r || v.r] || null;
+      // [16.76] linia: STB (mo-bi) dă uneori tramvaiul pe altă linie, pe șine comune (7 / 25 / 5 / 27).
+      // O credem doar dacă tramvaiul e pe șinele ei; de la STB, doar dacă linia de până acum nu mai „încape”.
+      const peLin = r => !!(r && F[r] && F[r].dirs.some(D => !(x < D.b[0] || x > D.b[1] || y < D.b[2] || y > D.b[3]) && _gpsProj(D, x, y)[0] <= 60));
+      const vrBun = peLin(v.r);
+      let rr = '';
+      if (o.r && peLin(o.r) && (o.tp || !vrBun)) rr = o.r;
+      else if (vrBun) rr = v.r;
+      if (rr) v.r = rr;
+      const L = F[rr] || null;
       const gol = v.ts && dt >= 6 * 60;
       // km
       if (v.ts && (v.s === 'L' || pe) && dt <= 3 * 3600 && !(drept < 20 && dt < 300)) v.km = (v.km || 0) + _gpsKm(L, v.la, v.lo, o.la, o.lo);
