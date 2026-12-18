@@ -4918,31 +4918,47 @@ async function _gpsMinut(env) {
       if (v.ts && (v.s === 'L' || pe) && dt <= 3 * 3600 && !(drept < 20 && dt < 300)) v.km = (v.km || 0) + _gpsKm(L, v.la, v.lo, o.la, o.lo);
       if (gol && v.s === 'L') ev(z, k, o.ts.toString(36) + 'G', ['G', v.ts, o.ts]);
       // depou ↔ linie
-      if (!v.s) v.s = pe ? 'L' : 'D';                                                      // primul minut: nu știm când a ieșit
+      if (!v.s) { v.s = pe ? 'L' : 'D'; if (!pe) { v.dx = Math.round(x); v.dy = Math.round(y); } }   // primul minut: nu știm când a ieșit
       else if (v.s !== 'L') {
         if (pe) {
-          const dn = _gpsDepou(S, v.la, v.lo) || v.dn || '';
-          v.s = 'L'; v.off = 0; if (!v.ies) v.ies = o.ts; if (!v.dd) v.dd = dn;
-          ev(z, k, o.ts.toString(36) + 'I', ['I', o.ts, dn, gol ? 1 : 0, Math.round((v.km || 0) / 100)]);   // 1 = ora e aproximativă (fără semnal înainte) · [16.75] km de la începutul zilei (×100 m)
-        } else if (!misca && dt >= 60) { v.dn = _gpsDepou(S, o.la, o.lo) || v.dn || ''; }
+          // [16.77] în depou, unele linii de garare trec la câțiva metri de șine: ieșirea e sigură abia când a plecat din depou
+          // (în afara zonei depoului sau la peste 300 m de locul unde a stat); ora ieșirii = primul minut pe șine
+          if (!v.pi) { v.pi = o.ts; v.pg = gol ? 1 : 0; }
+          const dzI = _gpsDepou(S, o.la, o.lo), plecat = !dzI || !v.dx || Math.hypot(x - v.dx, y - v.dy) > 300;
+          if (plecat) {
+            const dn = _gpsDepou(S, v.la, v.lo) || v.dn || '', ti = v.pi;
+            v.s = 'L'; v.off = 0; if (!v.ies) v.ies = ti; if (!v.dd) v.dd = dn;
+            ev(z, k, ti.toString(36) + 'I', ['I', ti, dn, v.pg ? 1 : 0, Math.round((v.km || 0) / 100)]);   // 1 = ora e aproximativă (fără semnal înainte) · [16.75] km de la începutul zilei (×100 m)
+            v.pi = 0; v.pg = 0;
+          }
+        } else {
+          v.pi = 0; v.pg = 0; v.dx = Math.round(x); v.dy = Math.round(y);   // [16.77] locul din depou
+          if (!misca && dt >= 60) v.dn = _gpsDepou(S, o.la, o.lo) || v.dn || '';
+        }
       } else if (afara) {
         if (!v.off) { v.off = gol ? v.ts : o.ts; v.og = gol ? 1 : 0; }
         const dz = _gpsDepou(S, o.la, o.lo);
         if (o.ts - v.off >= 90 && (dz || o.ts - v.off >= 600)) {
           if (v.c) { v.cev[2] = v.cd; ev(z, k, v.ca.toString(36) + 'C', v.cev); v.c = ''; }
-          v.s = 'D'; v.dn = dz || v.dn || ''; v.intr = v.off; if (!v.dd) v.dd = v.dn;
+          v.s = 'D'; v.dn = dz || v.dn || ''; v.intr = v.off; if (!v.dd) v.dd = v.dn; v.dx = Math.round(x); v.dy = Math.round(y); v.pi = 0;
           ev(z, k, v.off.toString(36) + 'R', ['R', v.off, v.dn, v.og ? 1 : 0, Math.round((v.km || 0) / 100)]);   // [16.75] + km adunați
           v.off = 0; v.og = 0; W[`gps/zi/${z}/${k}/h`] = 0;                               // rezumatul se rescrie mai jos
         }
       } else if (pe) { v.off = 0; v.og = 0; }
       // capete de linie
-      if (v.s === 'L' && L) {
-        let T = null; for (const c of L.cap) { const d = Math.hypot(c.x - x, c.y - y); if (d <= 180 && (!T || d < T.d)) T = { ...c, d }; }
+      // [16.77] la capăt tramvaiul stă des pe bucla de întoarcere, departe de traseu, iar STB îl dă uneori pe altă linie (ex. 417 pe „41”):
+      // căutăm capătul liniei de acum, apoi al ultimei linii sigure; abia dacă nu știm deloc linia, al oricărei linii de tramvai
+      const Lc = L || F[v.r] || null;
+      if (v.s === 'L') {
+        let T = null, LT = Lc;
+        if (Lc) for (const c of Lc.cap) { const d = Math.hypot(c.x - x, c.y - y); if (d <= 180 && (!T || d < T.d)) T = { ...c, d }; }
+        if (!Lc && !v.c) for (const R of Object.values(F)) for (const c of R.cap) { const d = Math.hypot(c.x - x, c.y - y); if (d <= 150 && (!T || d < T.d)) { T = { ...c, d }; LT = R; } }
+        if (T && v.c && v.c !== T.k && Math.hypot(v.cx - T.x, v.cy - T.y) < 300) T = { ...T, k: v.c };   // același capăt, altă linie: stă tot acolo
         if (T && v.c !== T.k) {
           if (v.c) { v.cev[2] = v.cd; ev(z, k, v.ca.toString(36) + 'C', v.cev); }
           let dur = 0, km10 = 0;
           if (v.pk && v.pk !== T.k && v.pt && o.ts - v.pt < 3 * 3600) { dur = Math.round((o.ts - v.pt) / 60); km10 = Math.round(((v.km || 0) - (v.pkm || 0) + T.d) / 100); v.nc = (v.nc || 0) + 1; }   // km de la capăt la capăt
-          Object.assign(v, { c: T.k, cx: Math.round(T.x), cy: Math.round(T.y), ca: o.ts, cd: o.ts, cev: ['C', o.ts, 0, T.n, L.n, dur, km10, Math.round(((v.km || 0) + T.d) / 100)] });   // [16.75] + km adunați la sosire
+          Object.assign(v, { c: T.k, cx: Math.round(T.x), cy: Math.round(T.y), ca: o.ts, cd: o.ts, cev: ['C', o.ts, 0, T.n, LT.n, dur, km10, Math.round(((v.km || 0) + T.d) / 100)] });   // [16.75] + km adunați la sosire
           ev(z, k, o.ts.toString(36) + 'C', v.cev);
         } else if (T) v.cd = o.ts;
         else if (v.c && Math.hypot(v.cx - x, v.cy - y) > 260) {
