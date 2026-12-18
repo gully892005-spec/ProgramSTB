@@ -4913,7 +4913,7 @@ async function _gpsMinut(env) {
         if (pe) {
           const dn = _gpsDepou(S, v.la, v.lo) || v.dn || '';
           v.s = 'L'; v.off = 0; if (!v.ies) v.ies = o.ts; if (!v.dd) v.dd = dn;
-          ev(z, k, o.ts.toString(36) + 'I', gol ? ['I', o.ts, dn, 1] : ['I', o.ts, dn]);      // 1 = ora e aproximativă (fără semnal înainte)
+          ev(z, k, o.ts.toString(36) + 'I', ['I', o.ts, dn, gol ? 1 : 0, Math.round((v.km || 0) / 100)]);   // 1 = ora e aproximativă (fără semnal înainte) · [16.75] km de la începutul zilei (×100 m)
         } else if (!misca && dt >= 60) { v.dn = _gpsDepou(S, o.la, o.lo) || v.dn || ''; }
       } else if (afara) {
         if (!v.off) { v.off = gol ? v.ts : o.ts; v.og = gol ? 1 : 0; }
@@ -4921,7 +4921,7 @@ async function _gpsMinut(env) {
         if (o.ts - v.off >= 90 && (dz || o.ts - v.off >= 600)) {
           if (v.c) { v.cev[2] = v.cd; ev(z, k, v.ca.toString(36) + 'C', v.cev); v.c = ''; }
           v.s = 'D'; v.dn = dz || v.dn || ''; v.intr = v.off; if (!v.dd) v.dd = v.dn;
-          ev(z, k, v.off.toString(36) + 'R', v.og ? ['R', v.off, v.dn, 1] : ['R', v.off, v.dn]);
+          ev(z, k, v.off.toString(36) + 'R', ['R', v.off, v.dn, v.og ? 1 : 0, Math.round((v.km || 0) / 100)]);   // [16.75] + km adunați
           v.off = 0; v.og = 0; W[`gps/zi/${z}/${k}/h`] = 0;                               // rezumatul se rescrie mai jos
         }
       } else if (pe) { v.off = 0; v.og = 0; }
@@ -4932,7 +4932,7 @@ async function _gpsMinut(env) {
           if (v.c) { v.cev[2] = v.cd; ev(z, k, v.ca.toString(36) + 'C', v.cev); }
           let dur = 0, km10 = 0;
           if (v.pk && v.pk !== T.k && v.pt && o.ts - v.pt < 3 * 3600) { dur = Math.round((o.ts - v.pt) / 60); km10 = Math.round(((v.km || 0) - (v.pkm || 0) + T.d) / 100); v.nc = (v.nc || 0) + 1; }   // km de la capăt la capăt
-          Object.assign(v, { c: T.k, cx: Math.round(T.x), cy: Math.round(T.y), ca: o.ts, cd: o.ts, cev: ['C', o.ts, 0, T.n, L.n, dur, km10] });
+          Object.assign(v, { c: T.k, cx: Math.round(T.x), cy: Math.round(T.y), ca: o.ts, cd: o.ts, cev: ['C', o.ts, 0, T.n, L.n, dur, km10, Math.round(((v.km || 0) + T.d) / 100)] });   // [16.75] + km adunați la sosire
           ev(z, k, o.ts.toString(36) + 'C', v.cev);
         } else if (T) v.cd = o.ts;
         else if (v.c && Math.hypot(v.cx - x, v.cy - y) > 260) {
