@@ -4831,6 +4831,39 @@ function _gpsKm(L, la1, lo1, la2, lo2) {
   }
   return bun || drept;
 }
+// [16.79] km „doar înainte”: pe traseul liniei ținem minte cel mai departe punct atins pe sensul de mers
+// (v.kd = sensul, v.ks = metri pe sens, v.kx/v.ky = locul). Pozițiile care dau înapoi (cele două surse,
+// STB și TPBI, nu sunt din aceeași secundă; GPS-ul „tremură” la capăt și în stații) nu se mai adună.
+// Înapoi cu peste 400 m = s-a întors la capăt: se alege sensul pe care merge înainte, de la punctul atins.
+// În afara traseului: în linie dreaptă, doar pași de peste 40 m. Cel mult 80 km/h între două citiri.
+function _gpsPas(L, rid, v, la, lo, dt) {
+  const x = lo * GPS_GX, y = la * GPS_GY, max = Math.max(150, (dt || 60) * 22 + 100);
+  const pune = (kd, ks, px, py) => { v.kd = kd; v.ks = Math.round(ks); v.kx = Math.round(px); v.ky = Math.round(py); v.kl = rid || ''; };
+  const pr = L ? L.dirs.map(D => _gpsProj(D, x, y)) : [];
+  if (L && v.kl === rid && v.kd >= 0 && pr[v.kd] && pr[v.kd][0] <= 60) {
+    const ds = pr[v.kd][1] - (v.ks || 0);
+    if (ds >= 0) { pune(v.kd, pr[v.kd][1], x, y); return Math.min(ds, max); }
+    if (ds > -400) return 0;                                                         // dă înapoi puțin: nu se adună
+  }
+  const pe = pr.map((p, i) => [i, p]).filter(([, p]) => p[0] <= 60);
+  const ax = v.kx != null ? v.kx : (isFinite(v.lo) ? v.lo * GPS_GX : x), ay = v.ky != null ? v.ky : (isFinite(v.la) ? v.la * GPS_GY : y);
+  const drept = Math.hypot(x - ax, y - ay);
+  if (!pe.length) {                                                                   // în afara traseului
+    v.kd = -1; v.kl = rid || '';
+    if (drept < 40) return 0;
+    v.kx = Math.round(x); v.ky = Math.round(y); return Math.min(drept, max);
+  }
+  // sensul pe care a mers înainte de la punctul atins (la capăt: sensul de întoarcere)
+  let best = null;
+  for (const [i, p] of pe) {
+    const D = L.dirs[i], a = _gpsProj(D, ax, ay);
+    const ds = a[0] <= 120 ? p[1] - a[1] : null;
+    if (ds != null && ds >= 0 && ds <= drept * 2.5 + 200 && (!best || ds > best.ds)) best = { i, ds };
+  }
+  if (!best) { const [i, p] = pe.reduce((a, b) => (b[1][0] < a[1][0] ? b : a)); pune(i, p[1], x, y); return drept >= 40 ? Math.min(drept, max) : 0; }
+  pune(best.i, pr[best.i][1], x, y);
+  return Math.min(best.ds, max);
+}
 function _gpsDepou(S, la, lo) {
   if (!isFinite(la) || !isFinite(lo)) return '';
   for (const [k, a, b] of GPS_DEP_ANCORE) if (_gpsDist(la, lo, a, b) <= 700) return k;
@@ -4915,7 +4948,8 @@ async function _gpsMinut(env) {
       const L = F[rr] || null;
       const gol = v.ts && dt >= 6 * 60;
       // km
-      if (v.ts && (v.s === 'L' || pe) && dt <= 3 * 3600 && !(drept < 20 && dt < 300)) v.km = (v.km || 0) + _gpsKm(L, v.la, v.lo, o.la, o.lo);
+      if (v.ts && (v.s === 'L' || pe) && dt <= 3 * 3600) v.km = (v.km || 0) + _gpsPas(L, rr, v, o.la, o.lo, dt);   // [16.79] doar drumul înainte (nu și „tremuratul” GPS)
+      else { v.kd = -1; v.kx = Math.round(x); v.ky = Math.round(y); }
       if (gol && v.s === 'L') ev(z, k, o.ts.toString(36) + 'G', ['G', v.ts, o.ts]);
       // depou ↔ linie
       if (!v.s) { v.s = pe ? 'L' : 'D'; if (!pe) { v.dx = Math.round(x); v.dy = Math.round(y); } }   // primul minut: nu știm când a ieșit
@@ -4960,10 +4994,15 @@ async function _gpsMinut(env) {
           if (v.pk && v.pk !== T.k && v.pt && o.ts - v.pt < 3 * 3600) { dur = Math.round((o.ts - v.pt) / 60); km10 = Math.round(((v.km || 0) - (v.pkm || 0) + T.d) / 100); v.nc = (v.nc || 0) + 1; }   // km de la capăt la capăt
           Object.assign(v, { c: T.k, cx: Math.round(T.x), cy: Math.round(T.y), ca: o.ts, cd: o.ts, cev: ['C', o.ts, 0, T.n, LT.n, dur, km10, Math.round(((v.km || 0) + T.d) / 100)] });   // [16.75] + km adunați la sosire
           ev(z, k, o.ts.toString(36) + 'C', v.cev);
-        } else if (T) v.cd = o.ts;
+        } else if (T) { v.cd = o.ts; v.cp = 0; }
         else if (v.c && Math.hypot(v.cx - x, v.cy - y) > 260) {
-          v.cev[2] = v.cd; ev(z, k, v.ca.toString(36) + 'C', v.cev);
-          Object.assign(v, { pk: v.c, pt: v.cd, pkm: Math.round((v.km || 0) - Math.hypot(v.cx - x, v.cy - y)), c: '' });
+          // [16.79] plecarea: văzut departe de capăt de două ori la rând (sau peste 600 m). O singură poziție
+          // „rămasă în urmă” (sursele amestecate) nu mai face o plecare și o sosire nouă la același capăt.
+          if (!v.cp && Math.hypot(v.cx - x, v.cy - y) < 600) v.cp = o.ts;
+          else {
+            v.cev[2] = v.cd; ev(z, k, v.ca.toString(36) + 'C', v.cev);
+            Object.assign(v, { pk: v.c, pt: v.cd, pkm: Math.round((v.km || 0) - Math.hypot(v.cx - x, v.cy - y)), c: '', cp: 0 });
+          }
         }
       }
       // cheia „l1” (nu „1”): Firebase face din {"1": …} o listă
