@@ -1368,7 +1368,15 @@ export default {
   // Rulare automată, la fiecare 5 minute (vezi wrangler.toml)
   async scheduled(event, env, ctx) {
     // [16.73] cronul de la fiecare minut face doar foaia de parcurs GPS; restul rămâne la 5 minute
-    if (event && event.cron === '* * * * *') { ctx.waitUntil(_gpsMinut(env).catch(() => {})); return; }
+    // [16.85] pozițiile se citesc de două ori pe minut (la :00 și la :30): sursele (STB, TPBI) dau poziții noi la 6–20 s,
+    // iar Cloudflare nu pornește cronul mai des de un minut — a doua citire o face aceeași rulare, după 30 s
+    if (event && event.cron === '* * * * *') {
+      await _gpsMinut(env).catch(() => {});
+      const asteapta = Number(event.scheduledTime || Date.now()) + 30000 - Date.now();
+      if (asteapta > 0 && asteapta <= 31000) await new Promise(r => setTimeout(r, asteapta));
+      if (asteapta > -15000) await _gpsMinut(env).catch(() => {});   // dacă prima citire a durat prea mult, o sărim pe a doua
+      return;
+    }
     // [4.3] dacă rularea crapă la jumătate, rămâne scris de ce (îl vezi în „De rezolvat”)
     ctx.waitUntil(_tbPoate(env).catch(() => {}));   // [15.23] traseele troleibuzelor, o dată la 7 zile
     // [16.65] știrile nu mai apar în aplicație: nu le mai căutăm o dată pe oră (rândul de mai jos, oprit)
@@ -4935,7 +4943,7 @@ async function _gpsMinut(env) {
       v.sj = 0;
       vazute++;
       const x = o.lo * GPS_GX, y = o.la * GPS_GY, dS = _gpsLaSine(F, x, y);
-      const misca = drept >= 100;
+      const misca = drept >= 100 || (dt > 0 && dt < 55 && drept >= 50);   // [16.85] la citirea de 30 s, 50 m înseamnă tot „merge” (≥ 6 km/h)
       const pe = dS <= 50 || (o.cu && misca && dS <= 1500), afara = dS > 80 && !(o.cu && misca);
       // [16.76] linia: STB (mo-bi) dă uneori tramvaiul pe altă linie, pe șine comune (7 / 25 / 5 / 27).
       // O credem doar dacă tramvaiul e pe șinele ei; de la STB, doar dacă linia de până acum nu mai „încape”.
@@ -4967,7 +4975,7 @@ async function _gpsMinut(env) {
           }
         } else {
           v.pi = 0; v.pg = 0; v.dx = Math.round(x); v.dy = Math.round(y);   // [16.77] locul din depou
-          if (!misca && dt >= 60) v.dn = _gpsDepou(S, o.la, o.lo) || v.dn || '';
+          if (!misca && dt >= 25) v.dn = _gpsDepou(S, o.la, o.lo) || v.dn || '';   // [16.85] 25 s (citirea e acum la 30 s)
         }
       } else if (afara) {
         if (!v.off) { v.off = gol ? v.ts : o.ts; v.og = gol ? 1 : 0; }
@@ -5029,7 +5037,7 @@ async function _gpsMinut(env) {
     }
     S.t = Date.now(); S.start = S.start || S.t;
     W['gps/meta'] = { t: S.t, start: S.start, n: vazute, tram: Object.keys(S.v).length, ms: Date.now() - t0, er: null };
-    await _fbPut(env, 'gps/stare', S);
+    W['gps/stare'] = S;   // [16.85] starea și evenimentele într-o singură scriere: dacă rularea e oprită la jumătate, nu rămân nepotrivite
     await _fbPatch(env, '', W);
     _gpsS = S;
   } catch (e) {
