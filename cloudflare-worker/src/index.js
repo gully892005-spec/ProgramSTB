@@ -4972,8 +4972,12 @@ async function _gpsMinut(env) {
       } else if (afara) {
         if (!v.off) { v.off = gol ? v.ts : o.ts; v.og = gol ? 1 : 0; }
         const dz = _gpsDepou(S, o.la, o.lo);
-        if (o.ts - v.off >= 90 && (dz || o.ts - v.off >= 600)) {
-          if (v.c) { v.cev[2] = v.cd; ev(z, k, v.ca.toString(36) + 'C', v.cev); v.c = ''; }
+        // [16.80] capătul din fața porții depoului (Depoul Alexandria, Militari, București Noi): pe bucla de întoarcere
+        // tramvaiul iese de pe șinele liniei, dar e tot la capăt. Cât stă la cel mult 150 m de capătul unde a ajuns,
+        // depoul se scrie abia după 30 min (cu ora de când a ieșit de pe șine); mai adânc în curte, ca de obicei.
+        const laCap = !!(v.c && Math.hypot(v.cx - x, v.cy - y) <= 150);
+        if (o.ts - v.off >= 90 && (dz || o.ts - v.off >= 600) && (!laCap || o.ts - v.off >= 1800)) {
+          if (v.c) { v.cev[2] = Math.max(v.ca, Math.min(v.cd, v.off)); ev(z, k, v.ca.toString(36) + 'C', v.cev); v.c = ''; }   // [16.80] a plecat de la capăt când a intrat în depou
           v.s = 'D'; v.dn = dz || v.dn || ''; v.intr = v.off; if (!v.dd) v.dd = v.dn; v.dx = Math.round(x); v.dy = Math.round(y); v.pi = 0;
           ev(z, k, v.off.toString(36) + 'R', ['R', v.off, v.dn, v.og ? 1 : 0, Math.round((v.km || 0) / 100)]);   // [16.75] + km adunați
           v.off = 0; v.og = 0; W[`gps/zi/${z}/${k}/h`] = 0;                               // rezumatul se rescrie mai jos
