@@ -4921,7 +4921,7 @@ async function _gpsMinut(env) {
     }
     // ── 2. fiecare tramvai ──
     const ev = (z, k, cheie, arr) => { W[`gps/zi/${z}/${k}/e/${cheie}`] = arr; };
-    const antet = (k, v) => ({ n: v.n || 0, p: v.p || '', t: v.t || 0, tl: v.tl || 0, d: v.dd || v.dn || '', ies: v.ies || 0, intr: v.intr || 0, km: Math.round(v.km || 0), ul: v.ts || 0, ln: v.ln || {}, nc: v.nc || 0 });
+    const antet = (k, v) => ({ n: v.n || 0, p: v.p || '', t: v.t || 0, tl: v.tl || 0, d: v.dd || v.dn || '', ies: v.ies || 0, intr: v.intr || 0, km: Math.round(v.km || 0), ul: v.ts || 0, ln: v.ln || {}, lt: v.lt || {}, nc: v.nc || 0 });   // [16.90] + lt
     const minut = new Date(Date.now()).getUTCMinutes(), laCinci = minut % 5 === 0;
     let vazute = 0;
     for (const [k, o] of obs) {
@@ -4936,7 +4936,7 @@ async function _gpsMinut(env) {
       const z = _gpsZi(o.ts);
       if (v.z !== z) {                                                                     // zi nouă: rezumatul zilei trecute rămâne scris
         if (v.z && (v.ies || v.km > 100 || v.nc)) W[`gps/zi/${v.z}/${k}/h`] = antet(k, v);
-        Object.assign(v, { z, km: 0, ln: {}, nc: 0, ies: 0, intr: 0, dd: '', pk: '', pt: 0, pkm: 0 });
+        Object.assign(v, { z, km: 0, ln: {}, lt: {}, nc: 0, ies: 0, intr: 0, dd: '', pk: '', pt: 0, pkm: 0 });
       }
       const dt = v.ts ? o.ts - v.ts : 0, drept = v.ts ? _gpsDist(v.la, v.lo, o.la, o.lo) : 0;
       if (v.ts && dt > 0 && drept > 300 && drept / dt > 25 && (v.sj || 0) < 2) { v.sj = (v.sj || 0) + 1; continue; }   // salt GPS (peste 90 km/h): îl sărim (de cel mult 2 ori la rând)
@@ -5018,7 +5018,12 @@ async function _gpsMinut(env) {
         }
       }
       // cheia „l1” (nu „1”): Firebase face din {"1": …} o listă
-      if (v.s === 'L' && L && dt > 0) { const lk = 'l' + L.n; v.ln[lk] = Math.round(((v.ln[lk] || 0) + Math.min(dt, 300) / 60) * 10) / 10; }
+      if (v.s === 'L' && L && dt > 0) {
+        const lk = 'l' + L.n, mn = Math.min(dt, 300) / 60; v.ln[lk] = Math.round(((v.ln[lk] || 0) + mn) * 10) / 10;
+        // [16.90] minutele în care linia e sigură (cursa din TPBI): liniile 1 și 10 au aceleași capete și ~80% aceleași șine,
+        // iar STB (mo-bi) dă uneori linia greșită — aplicația se ia după astea când le are
+        if (o.tp && rr === o.r) { v.lt = v.lt && typeof v.lt === 'object' ? v.lt : {}; v.lt[lk] = Math.round(((v.lt[lk] || 0) + mn) * 10) / 10; }
+      }
       Object.assign(v, { la: o.la, lo: o.lo, ts: o.ts, km: Math.round(v.km || 0) });   // starea se scrie la fiecare minut: o ținem mică
       for (const q of ['off', 'og', 'sj', 'pk', 'pt', 'pkm', 'c', 'dd', 'dn', 'ies', 'intr', 'nc']) if (!v[q]) delete v[q];
       if (!v.c) { delete v.cx; delete v.cy; delete v.ca; delete v.cd; delete v.cev; }
