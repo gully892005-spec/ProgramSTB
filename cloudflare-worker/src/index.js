@@ -4502,7 +4502,8 @@ const LV_PARC = { B02828: 4005, B02831: 4010,
   // aparatului GPS stau exact între vecinii lor (ex. B15590 = 3854 · cod 2755, B15621 = 3857 · cod 2758 → B15591 · cod 2756 = 3855),
   // iar numărul e singurul din seria lui care nu apare la niciun alt tramvai
   // (și tabelul flotei dă aceleași numere)
-  B15325: 3835, B15407: 3841, B15591: 3855, B15615: 3856, B10012: 403, B02838: 4021 };
+  B15325: 3835, B15407: 3841, B15591: 3855, B15615: 3856, B10012: 403, B02838: 4021,
+  B15466: 417 };   // [17.0] confirmat de Mara pe 21.12 (codul GPS 2702)
 // [10.4] etichetă forțată pe bulină (gol acum: necunoscutele apar oricum cu înmatricularea, din 10.5)
 const LV_ETICHETA = {};
 // [13.1] traseele liniilor de tramvai (din live.json-ul aplicației), în metri, pentru „pe ce șine e”
