@@ -4497,7 +4497,12 @@ async function _liveVehicule() {
 // [5.2] Liniile din GTFS (cod → nume), ca /live/diag să arate ce coduri trimite STB
 // care nu sunt în GTFS și ce linii n-au acum niciun vehicul.
 // [10.4] numărul de vagon după înmatriculare, confirmat de Mara pe 27.10 (4005 din poze, 4010 spus de ea)
-const LV_PARC = { B02828: 4005, B02831: 4010 };
+const LV_PARC = { B02828: 4005, B02831: 4010,
+  // [16.99] tramvaie fără număr în evidența STB (21.12.2026), deduse din DOUĂ șiruri care se potrivesc: înmatricularea și codul
+  // aparatului GPS stau exact între vecinii lor (ex. B15590 = 3854 · cod 2755, B15621 = 3857 · cod 2758 → B15591 · cod 2756 = 3855),
+  // iar numărul e singurul din seria lui care nu apare la niciun alt tramvai
+  // (și tabelul flotei dă aceleași numere)
+  B15325: 3835, B15407: 3841, B15591: 3855, B15615: 3856, B10012: 403, B02838: 4021 };
 // [10.4] etichetă forțată pe bulină (gol acum: necunoscutele apar oricum cu înmatricularea, din 10.5)
 const LV_ETICHETA = {};
 // [13.1] traseele liniilor de tramvai (din live.json-ul aplicației), în metri, pentru „pe ce șine e”
@@ -4775,6 +4780,22 @@ const GPS_DEP_ANCORE = [['alexandria', 44.3991, 26.0466], ['budesti', 44.4774, 2
 const GPS_DEP_LINII = { dudesti: ['1', '5', '7', '10'], giurgiu: ['1', '7', '25'], victoria: ['5', '10', '11', '47'], titan: ['4', '7', '23', '27', '54'],
   alexandria: ['11', '32', '41'], colentina: ['1', '5', '21'], militari: ['10', '11', '25'], budesti: ['11', '41', '47', '53'] };
 let _gpsF = { t: 0, v: null }, _gpsS = null, _gpsRuleaza = false;
+// [16.99] tabelul flotei de tramvaie (înmatriculare → număr de vagon), același pe care îl folosesc aplicația (Mers live) și info.stb.ro:
+// proiectul public nextb (licență MIT). Se ia o dată pe zi; dacă nu merge, rămâne cel vechi (sau gol).
+let _gpsFl = { t: 0, m: new Map() };
+async function _gpsFlota() {
+  if (Date.now() - _gpsFl.t < 24 * 3600e3) return _gpsFl.m;
+  _gpsFl.t = Date.now() - 23 * 3600e3;   // dacă crapă, mai încercăm peste o oră
+  try {
+    const r = await fetch('https://raw.githubusercontent.com/rocristoi/nextb-web/main/lib/vehicles/fleet/tram-by-plate.json', { cf: { cacheTtl: 86400, cacheEverything: true } });
+    if (!r.ok) throw new Error('flota ' + r.status);
+    const o = await r.json(), m = new Map();
+    for (const [k, x] of Object.entries(o || {})) { const n = Number(x && x.inventory); if (!(n > 0 && n < 4100)) continue; for (const pl of [k, x.plate]) { const c = _plNorm(pl); if (/^B\d{5}$/.test(c) && !m.has(c)) m.set(c, n); } }
+    for (const [pl, n] of Object.entries(LV_PARC)) m.set(pl, n);   // ce am stabilit noi are întâietate
+    if (m.size) _gpsFl = { t: Date.now(), m };
+  } catch (e) {}
+  return _gpsFl.m;
+}
 const _gpsFmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Bucharest', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const _gpsZi = sec => _gpsFmt.format(new Date((sec - 3 * 3600) * 1000)).slice(0, 10);   // ziua de lucru (de la 03:00)
 const _gpsDist = (la1, lo1, la2, lo2) => Math.hypot((lo2 - lo1) * GPS_GX, (la2 - la1) * GPS_GY);
@@ -4918,6 +4939,28 @@ async function _gpsMinut(env) {
       if (tram) { y.r = o.r; y.tp = 1; if (o.trip) y.cu = true; }   // [16.76] tp: linia vine de la TPBI (sigură)
       if (lab) { y.n = lab; y.tl = lab; }
       obs.set(k, y);
+    }
+    // [16.99] Tramvaie trimise FĂRĂ înmatriculare, doar cu numărul de vagon (TPBI: „138 · nr 138”, STB: „4041”).
+    // Până acum erau sărite: unele nu apăreau deloc în foile de parcurs (4041, 4042, 4044, 111, 311, 325, 337),
+    // iar la altele se pierdea linia bună (aparatul vechi dădea 3848 pe 10 și 138 pe 21; tableta cu cursa: 1, 25).
+    // Le legăm de înmatricularea care are același număr (acum sau din zilele trecute); altfel, cheia e „V” + număr.
+    {
+      const nrLa = new Map(), flota = await _gpsFlota(), dovada = new Map();   // dovada: numărul dat de STB / TPBI pentru o înmatriculare
+      for (const [k, o] of obs) if (o.n) { nrLa.set(o.n, k); dovada.set(k, o.n); }
+      for (const [k, v] of Object.entries(S.v || {})) { const n = Number(v.t || v.tl || v.n) || 0; if (!n || !/^B\d{5}$/.test(k)) continue; if (!dovada.has(k)) dovada.set(k, n); if (!nrLa.has(n)) nrLa.set(n, k); }
+      // tabelul flotei (înmatriculare → număr): 311 = B02247, 4044 = B02541… Nu peste ce spune STB (B15161: STB 3822, tabelul 3832).
+      for (const [k, n] of flota) if (!nrLa.has(n) && (!dovada.has(k) || dovada.get(k) === n)) nrLa.set(n, k);
+      const fara = [];
+      for (const x of mo) { if (/^B\d{5}$/.test(_plNorm(x.n))) continue; fara.push({ n: Number(x.t) || Number(_plNorm(x.n)) || 0, r: x.r, la: x.la, lo: x.lo, ts: ts0(x.ts) }); }
+      for (const o of tp) { if (/^B\d{5}$/.test(_plNorm(o.nr))) continue; fara.push({ n: Number(o.lab) || 0, r: o.r, la: o.la, lo: o.lo, ts: ts0(o.ts), tp: 1 }); }
+      for (const f of fara) {
+        // doar tramvaie: număr de vagon (sub 4100), pe o linie de tramvai, cu poziție
+        if (!(f.n > 0 && f.n < 4100) || !_TRAM_RUTE.has(f.r) || !isFinite(f.la) || !isFinite(f.lo)) continue;
+        const k = nrLa.get(f.n) || ('V' + f.n), y = obs.get(k) || { la: f.la, lo: f.lo, ts: f.ts, r: '', cu: false, n: f.n, p: '', t: 0 };
+        if (!obs.has(k) || f.ts > y.ts) { y.la = f.la; y.lo = f.lo; y.ts = f.ts; }
+        y.r = f.r; y.cu = true; y.tp = 1; y.n = f.n; if (!y.t && !y.tl) y.tl = f.n;   // linia de pe cursă e cea bună
+        obs.set(k, y); nrLa.set(f.n, k);
+      }
     }
     // ── 2. fiecare tramvai ──
     const ev = (z, k, cheie, arr) => { W[`gps/zi/${z}/${k}/e/${cheie}`] = arr; };
