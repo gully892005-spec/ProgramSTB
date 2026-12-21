@@ -12123,7 +12123,8 @@ function _gpsTureZi(zi){
 const _GPS_DEP_SURSA = { dudesti: ['dudesti', 'titan'], giurgiu: ['giurgiu', 'titan'], victoria: ['victoria', 'budesti'] };
 // [16.87] turele zilei, împărțite pe ieșirile din depou ale tuturor tramvaielor: fiecare ieșire (schimbul 1, sau schimbul 2 care iese
 // din depou) primește tura liniei ei care pornește cel mai aproape. Tramvaiele ies de obicei ÎNAINTE de ora turei (ca să ajungă la capăt),
-// așa că o tură care pornește după ieșire (până la 35 min) e preferată uneia care pornise deja (până la 15 min).
+// așa că o tură care pornește după ieșire (până la 35 min) e preferată uneia care pornise deja (până la 20 min, cu întârziere).
+// Tura depoului propriu are întâietate față de cea a Titanului / Bucureștii Noi, la ore apropiate.
 // O tură = un singur tramvai pe zi: întâi se împart potrivirile cele mai bune.
 function _gpsAlocZi(zi){
   const D = GPS.D[zi], A = GPS._al = GPS._al || {};
@@ -12138,12 +12139,12 @@ function _gpsAlocZi(zi){
       const lin = new Set(t.ln); if(E[j] && E[j][0] === 'C' && E[j][4]) lin.add(String(E[j][4]));   // liniile zilei + linia primului capăt
       for(const x2 of T){
         if(lin.size && !lin.has(x2.lin)) continue;
-        const pen = t.dep === '_' || ok.includes(x2.dep) ? 0 : 10;   // tura unui depou din care tramvaiul ăsta nu iese de obicei: doar dacă nu e alta
+        const pen = t.dep === '_' || x2.dep === t.dep ? 0 : ok.includes(x2.dep) ? 5 : 12;   // Titan / București Noi: +5 · alt depou (din care tramvaiul nu iese de obicei): doar dacă nu e alta
         const c = [[1, x2.s1]]; if(x2.s2 && x2.s2.d) c.push([2, x2.s2]);
         for(const [n, s] of c){
           const st = _gpsHM(s.i), r = _gpsHM(s.r); if(st == null || r == null) continue;
-          const d = st - em; if(d < -15 || d > 35) continue;
-          P.push({ sc: (d >= 0 ? d : -2.5 * d) + pen, k: pl + '|' + e[1], tk: x2.dep + '|' + x2.k + '|' + n, b: { x: x2, n, r, c: s.c || '' } });
+          const d = st - em; if(d < -20 || d > 35) continue;
+          P.push({ sc: (d >= 0 ? d : -1.5 * d) + pen, k: pl + '|' + e[1], tk: x2.dep + '|' + x2.k + '|' + n, b: { x: x2, n, r, c: s.c || '' } });
         }
       }
     });
