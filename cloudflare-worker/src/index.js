@@ -5970,19 +5970,27 @@ async function mersLive(url, env) {
   // dă pe 41): linia o luăm de la tabletă (cursa ei), iar poziția de la aparatul cu înmatriculare, cât e proaspătă.
   // Doar dacă aparatul vechi n-are el însuși cursă la TPBI și numărul e al unui singur tramvai.
   const nrPl = new Map(); for (const x of vv) { const k = _plNorm(x.n), n = Number(x.et) || Number(x.t) || tpLab.get(k) || 0; if (/^B\d{5}$/.test(k) && n > 0 && n < 4100) nrPl.set(n, nrPl.has(n) ? null : x); }
+  const [turA, formA] = TRAM_RID.has(rt) ? await Promise.all([_tureUltime(env).catch(() => ({})), _lvFormeIa().catch(() => null)]) : [{}, null];   // [17.6] turele de acum
+  const ridLin = n => [...TRAM_RID].find(r => GTFS_LINII[r] === n) || '';
   const tabPl = new Map();   // înmatricularea → cursa tabletei cu același număr
   for (const o of tp) { if (!_TRAM_RUTE.has(o.r)) continue;   // și la capăt, între curse (linia ținută minte)
-    const k = _plNorm(o.nr), n = Number(o.lab) || Number(k) || 0, x = /^B\d/.test(k) ? null : nrPl.get(n); if (x && !tpCursa.has(_plNorm(x.n)) && Math.abs((o.ts || 0) - x.ts) < 180) tabPl.set(_plNorm(x.n), o); }
+    const k = _plNorm(o.nr), n = Number(o.lab) || Number(k) || 0, x = /^B\d/.test(k) ? null : nrPl.get(n); if (!x) continue;
+    const kx = _plNorm(x.n), ox = tpCursa.get(kx), dt = Math.abs((o.ts || 0) - x.ts);
+    if (!ox) { if (dt < 180) tabPl.set(kx, o); continue; }
+    // [18.0] amândouă aparatele au cursă, pe linii diferite (411 pe 22.12: tableta pe 5, aparatul vechi pe 1): apărea pe amândouă.
+    // Linia bună e cea a turei de azi (confirmată, neterminată); dacă nu știm tura, cea a tabletei
+    if (!o.trip || o.capat || o.r === ox.r) continue;
+    const u = turA[kx], rT = u && u.ls && !u.f ? ridLin(u.lin) : '';
+    if (rT === ox.r) tpCursa.delete(k);
+    else if ((rT === o.r && dt < 900) || dt < 180) { tpCursa.delete(kx); tabPl.set(kx, o); } }
   // [17.6] tableta tace o vreme (417 pe 22.12, 14:58), iar STB dă tramvaiul pe altă linie: rămâne pe linia turei lui, dacă TPBI a
   // confirmat-o azi (ls), tura nu s-a terminat și tramvaiul e pe șinele ei
-  if (TRAM_RID.has(rt)) try {
-    const [T, F] = await Promise.all([_tureUltime(env), _lvFormeIa()]);
-    for (const [k, u] of Object.entries(T)) {
-      const x = u && u.ls && !u.f ? moNr.get(k) : null; if (!x || !x.r || !TRAM_RID.has(x.r) || tpCursa.has(k) || tabPl.has(k)) continue;
-      const rid = [...TRAM_RID].find(r => GTFS_LINII[r] === u.lin);
-      if (rid && rid !== x.r && F && F[rid] && _lvDistForma(F[rid], x.la, x.lo) <= 60) tabPl.set(k, { r: rid, d: null, lab: u.nr, trip: '' });
-    }
-  } catch (e) {}
+  for (const [k, u] of Object.entries(turA)) {
+    const x = u && u.ls && !u.f ? moNr.get(k) : null; if (!x || !x.r || !TRAM_RID.has(x.r) || tabPl.has(k)) continue;
+    const rid = ridLin(u.lin), ox = tpCursa.get(k);
+    if (ox && (ox.r === rid || x.ts - (ox.ts || 0) < 120)) continue;   // [18.0] cursa de la TPBI o credem, afară de una rămasă în urmă (411: poziție de acum 5–6 min)
+    if (rid && (rid !== x.r || ox) && formA && formA[rid] && _lvDistForma(formA[rid], x.la, x.lo) <= 60) { tpCursa.delete(k); tabPl.set(k, { r: rid, d: null, lab: u.nr, trip: '' }); }
+  }
   const lista = vv.filter(x => { if (x.r !== rt) return false; const k = _plNorm(x.n), o = tpCursa.get(k) || tabPl.get(k); return !(o && o.r && o.r !== rt); })
     .map(({ r, u, ud, alt, ...y }) => { const t = cursa.get(_plNorm(y.n)); if (t) { y.cu = t; if (orar && orar[t]) y.or = orar[t]; } const tl = tpLab.get(_plNorm(y.n)); if (tl) y.tl = tl; return y; });
   const deja = new Set(lista.map(y => _plNorm(y.n)).filter(Boolean));
