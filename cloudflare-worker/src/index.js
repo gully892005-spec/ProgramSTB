@@ -5932,20 +5932,40 @@ async function mersLive(url, env) {
   const moNr = new Map(); for (const x of vv) { const k = _plNorm(x.n); if (k) moNr.set(k, x); }
   // [16.72] numărul de parc dat de TPBI pentru fiecare înmatriculare (ex. B15466 = 417), ca aplicația să știe că e sigur
   const tpLab = new Map(); for (const o of tp) { const k = _plNorm(o.nr), n = Number(o.lab); if (k && n > 0) tpLab.set(k, n); }
-  const lista = vv.filter(x => { if (x.r !== rt) return false; const o = tpCursa.get(_plNorm(x.n)); return !(o && o.r && o.r !== rt); })
+  // [17.5] tramvaie cu două aparate (417: tableta fără înmatriculare, pe linia 1, rămasă în urmă; aparatul vechi, B15466, pe care STB îl
+  // dă pe 41): linia o luăm de la tabletă (cursa ei), iar poziția de la aparatul cu înmatriculare, cât e proaspătă.
+  // Doar dacă aparatul vechi n-are el însuși cursă la TPBI și numărul e al unui singur tramvai.
+  const nrPl = new Map(); for (const x of vv) { const k = _plNorm(x.n), n = Number(x.et) || Number(x.t) || tpLab.get(k) || 0; if (/^B\d{5}$/.test(k) && n > 0 && n < 4100) nrPl.set(n, nrPl.has(n) ? null : x); }
+  const tabPl = new Map();   // înmatricularea → cursa tabletei cu același număr
+  for (const o of tp) { if (!_TRAM_RUTE.has(o.r)) continue;   // și la capăt, între curse (linia ținută minte)
+    const k = _plNorm(o.nr), n = Number(o.lab) || Number(k) || 0, x = /^B\d/.test(k) ? null : nrPl.get(n); if (x && !tpCursa.has(_plNorm(x.n)) && Math.abs((o.ts || 0) - x.ts) < 180) tabPl.set(_plNorm(x.n), o); }
+  const lista = vv.filter(x => { if (x.r !== rt) return false; const k = _plNorm(x.n), o = tpCursa.get(k) || tabPl.get(k); return !(o && o.r && o.r !== rt); })
     .map(({ r, u, ud, alt, ...y }) => { const t = cursa.get(_plNorm(y.n)); if (t) { y.cu = t; if (orar && orar[t]) y.or = orar[t]; } const tl = tpLab.get(_plNorm(y.n)); if (tl) y.tl = tl; return y; });
   const deja = new Set(lista.map(y => _plNorm(y.n)).filter(Boolean));
   // [13.1] tramvaiele pe care STB le dă pe altă linie, dar care sunt fizic pe șinele acestei linii (neconfirmate)
   for (const x of vv) {
     if (!x.alt || !x.alt.includes(rt)) continue;
     const k = _plNorm(x.n); if (!k || deja.has(k)) continue;
-    if (tpCursa.has(k)) continue;   // TPBI îl știe sigur (pe linia asta îl adaugă mai jos, cu cursa lui)
+    if (tpCursa.has(k) || tabPl.has(k)) continue;   // TPBI îl știe sigur (pe linia asta îl adaugă mai jos, cu cursa lui)
     const { r, u, ud, alt, ...y } = x;
     y.incert = 1; y.corectat = 1; y.rc = GTFS_LINII[r] || r || '';
     lista.push(y); deja.add(k);
   }
+  // [17.5] tramvaiul văzut de aparatul vechi, pus pe linia tabletei
+  for (const [k, o] of tabPl) {
+    if (o.r !== rt || deja.has(k)) continue;
+    const { r, u, ud, alt, ...y } = moNr.get(k);
+    if (o.d != null) y.d = Number(o.d);
+    if (!Number(y.t)) y.t = Number(o.lab) || 0;
+    y.tl = Number(o.lab) || y.t; y.tp = 1; if (o.trip) y.cu = o.trip;
+    lista.push(y); deja.add(k);
+  }
   for (const [k, o] of tpCursa) {
     if (o.r !== rt || deja.has(k)) continue;
+    // [17.5] TPBI pune uneori autobuze și troleibuze pe curse de tramvai, după poziție (22.12: 6811 și 5240 pe linia 1; STB îl are pe
+    // 6811 pe 335). Autobuzele de înlocuire adevărate vin de la STB pe linia de tramvai și sunt deja în listă.
+    if (!/^B\d{5}$/.test(k) && !(Number(o.lab || k) > 0 && Number(o.lab || k) < 4100)) continue;
+    if (Number(o.lab) >= 5000 && Number(o.lab) < 8000) continue;
     const m = moNr.get(k), nou = m && m.ts > o.ts, parc = Number(o.lab) > 0 ? Number(o.lab) : (m && m.t) || 0;
     // [16.72] TPBI trimite uneori și un „vehicul” fără înmatriculare (în loc de ea, tot numărul: 411, 417), pe altă
     // cursă, deși tramvaiul cu numărul ăsta e deja pe linie (B10984 = 411, B15466 = 417): nu-l mai punem a doua oară
