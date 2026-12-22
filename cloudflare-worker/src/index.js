@@ -5501,8 +5501,11 @@ function _gpsAlocZi(zi){
   const dimT = new Map(); for(const ex of X){ const b = m.get(ex.k); if(b && b.n === 1) dimT.set(ex.k.split('|')[0], b.x.dep + '|' + b.x.k); }
   for(const ex of X){
     const a = ex.em >= 660 && dimT.get(ex.k.split('|')[0]), are = m.get(ex.k); if(!a || (are && (are.n === 1 || are.x.dep + '|' + are.x.k === a))) continue;
-    const u = U.find(u => u.n === 2 && u.x.dep + '|' + u.x.k === a); if(!u || luate.has(u.tk) || (ex.lin.size && !ex.lin.has(u.x.lin))) continue;
+    const u = U.find(u => u.n === 2 && u.x.dep + '|' + u.x.k === a); if(!u || (ex.lin.size && !ex.lin.has(u.x.lin))) continue;
     const d = u.st - ex.em; if(d < -6 || d > 18) continue;
+    // [17.9] tura dată unui vagon care n-a avut nicio tură dimineața, printr-o potrivire slabă (peste 12, nici nu se arată) sau unuia din alt
+    // depou: întâietate are cel care a făcut-o dimineața (22.12: alt vagon de pe 5 ținea 16/5, iar 411 rămânea cu 5/5)
+    if(luate.has(u.tk)){ const z = X.find(q => m.get(q.k) === u.b); if(!z || (dimT.has(z.k.split('|')[0]) && cost.get(z.k) <= 12 && pen(z, u) < 5)) continue; m.delete(z.k); cost.delete(z.k); }
     if(are) luate.delete(are.x.dep + '|' + are.x.k + '|' + are.n);
     const c = Math.abs(d - 8) * 0.5; m.set(ex.k, u.b); cost.set(ex.k, c); luate.set(u.tk, c);
   }
