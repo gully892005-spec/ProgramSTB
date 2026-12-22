@@ -5480,6 +5480,22 @@ function _gpsAlocZi(zi){
   }
   Q.sort((a, b) => a.sc - b.sc);
   for(const q of Q){ if(m.has(q.ex.k) || luate.has(q.u.tk)) continue; m.set(q.ex.k, q.u.b); cost.set(q.ex.k, q.sc); luate.set(q.u.tk, q.sc); }
+  // pasul 3 — tramvaiele de dimineață rămase fără tură, la un depou, pe o linie, față de turele nedate care porniseră deja
+  const rX = {}, rU = {}, pune = (o, k, q) => (o[k] = o[k] || []).push(q);
+  for(const ex of X){ const b = m.get(ex.k); if(ex.dep !== '_' && ex.l && ex.em < 660 && (!b || (cost.get(ex.k) > 12 && b.x.lin === ex.l))) pune(rX, ex.dep + '|' + ex.l, ex); }
+  for(const u of U) if(u.n === 1 && !(luate.get(u.tk) <= 12)) pune(rU, u.x.dep + '|' + u.x.lin, u);
+  const laSch = (ex, u) => { const c = u.x.s2 && !u.x.s2.d && u.b.r != null ? _gpsCapN(u.b.c) : ''; return !!c && ex.Cm.some(q => q[0] === c && q[1] <= u.b.r + 10 && q[2] >= u.b.r - 15); };
+  for(const [g, x] of Object.entries(rX)){
+    const u = rU[g]; if(!u) continue;
+    // [17.8] (a) ieșit mult după ora turei, dar la ora schimbului era chiar la capătul unde se face schimbul turei
+    // (405 pe 22.12: ieșit la 07:55, la Romprim între 14:47 și 14:58; tura 9/1, de la 06:04, se schimbă la Romprim la 14:54)
+    const P = []; for(const ex of x) for(const q of u) if(!m.has(ex.k) && !luate.has(q.tk) && ex.em >= q.st && ex.em - q.st <= 240 && laSch(ex, q)) P.push([ex, q]);
+    for(const [ex, q] of P) if(P.filter(p => p[0] === ex || p[1] === q).length === 1){ m.set(ex.k, q.b); cost.set(ex.k, 6); luate.set(q.tk, 6); }
+    // [17.4] (b) prin eliminare: un singur tramvai văzut târziu (fără oră de ieșire bună) și o singură tură
+    if(x.length !== 1 || u.length !== 1 || !x[0].ap || cost.get(x[0].k) <= 12) continue;
+    const d = x[0].em - u[0].st; if(d < 0 || d > 180 || sfarsit(x[0], u[0]) > 6) continue;
+    m.set(x[0].k, u[0].b); cost.set(x[0].k, 10); luate.set(u[0].tk, 10);
+  }
   // [17.7] vagonul ieșit după-amiaza a primit altă tură (sau niciuna), deși tura lui de dimineață a rămas nedată și pornește cam atunci:
   // și-o ia înapoi (22.12: 3865 pe 18/5 a ieșit înaintea lui 411 pe 16/5; în ordinea ieșirilor, 411 primea 5/5, iar 16/5 rămânea liberă)
   const dimT = new Map(); for(const ex of X){ const b = m.get(ex.k); if(b && b.n === 1) dimT.set(ex.k.split('|')[0], b.x.dep + '|' + b.x.k); }
@@ -5489,16 +5505,6 @@ function _gpsAlocZi(zi){
     const d = u.st - ex.em; if(d < -6 || d > 18) continue;
     if(are) luate.delete(are.x.dep + '|' + are.x.k + '|' + are.n);
     const c = Math.abs(d - 8) * 0.5; m.set(ex.k, u.b); cost.set(ex.k, c); luate.set(u.tk, c);
-  }
-  // [17.4] pasul 3 — ce rămâne singur: la un depou, pe o linie, un singur tramvai fără tură (văzut târziu de dimineață, deci fără oră de ieșire bună)
-  // și o singură tură nedată care pornise deja → e a lui (405 cu 9/1 pe 22.12)
-  const rX = {}, rU = {}, pune = (o, k, q) => (o[k] = o[k] || []).push(q);
-  for(const ex of X) if(ex.dep !== '_' && ex.l && ex.em < 660 && (!m.has(ex.k) || cost.get(ex.k) > 12)) pune(rX, ex.dep + '|' + ex.l, ex);
-  for(const u of U) if(u.n === 1 && !(luate.get(u.tk) <= 12)) pune(rU, u.x.dep + '|' + u.x.lin, u);
-  for(const [g, x] of Object.entries(rX)){
-    const u = rU[g]; if(!u || u.length !== 1 || x.length !== 1 || !x[0].ap) continue;
-    const d = x[0].em - u[0].st; if(d < 0 || d > 180 || sfarsit(x[0], u[0]) > 6) continue;
-    m.set(x[0].k, u[0].b); cost.set(x[0].k, 10); luate.set(u[0].tk, 10);
   }
   if(T.length) A[zi] = { D, m, c: cost };   // indicatorii încă neîncărcați: încercăm iar data viitoare
   return m;
