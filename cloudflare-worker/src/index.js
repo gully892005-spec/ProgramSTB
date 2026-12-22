@@ -4814,8 +4814,9 @@ async function _gpsForme() {
     const d = await r.json(), L = {};
     for (const [rid, R] of Object.entries((d && d.r) || {})) {
       if (R.t !== 0) continue;
-      const dirs = [], cap = [];
+      const dirs = [], cap = [], st = [];   // [18.1] st = stațiile liniei (pentru devieri: lângă ce stație a ieșit / a revenit)
       for (const x of Object.values(R.d || {})) {
+        for (const q of x.s || []) { const w = d.s && d.s[Array.isArray(q) ? q[0] : q]; if (w) st.push([String(w[0]), w[2] * GPS_GX, w[1] * GPS_GY]); }
         const P = (x.p || []).map(([la, lo]) => [lo * GPS_GX, la * GPS_GY]); if (P.length < 2) continue;
         const S = [0]; for (let i = 1; i < P.length; i++) S.push(S[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
         let x0 = 1e12, x1 = -1e12, y0 = 1e12, y1 = -1e12; for (const [px, py] of P) { if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py; }
@@ -4824,7 +4825,7 @@ async function _gpsForme() {
         const [ex, ey] = P[P.length - 1], n = String(x.h || '').trim() || 'capăt';
         if (!cap.some(c => Math.hypot(c.x - ex, c.y - ey) < 150)) cap.push({ x: ex, y: ey, n, k: rid + ':' + cap.length });
       }
-      if (dirs.length) L[rid] = { n: String(R.n || GTFS_LINII[rid] || rid), dirs, cap };
+      if (dirs.length) L[rid] = { n: String(R.n || GTFS_LINII[rid] || rid), dirs, cap, st };
     }
     _gpsF = { t: Date.now(), v: L };
   } catch (e) { _gpsF = { t: Date.now(), v: _gpsF.v }; }
@@ -4924,6 +4925,86 @@ function _gpsRetrag(S, F, v, x, y, ts) {
   else if (dl > 200) { if (v.ro == null) v.ro = d; if (!v.rt && v.ro - d >= 300) v.rt = ts; }
   else if (!v.rt) delete v.ro;
   if (d <= v.rm + 500 && v.rd - d >= 300) v.ra = 1; else delete v.ra;
+}
+// [18.1] DEVIERILE — un vagon iese de pe traseul liniei lui (blocare, lucrări) și revine. Pe foaie: ora ieșirii, ora revenirii și, dacă
+// ajunge la un capăt al altei linii, capătul cu sosirea și plecarea. Se scrie în gps/zi/<zi>/<vagon>/dv/<cheie>, separat de evenimentele zilei,
+// ca turele și cursele să nu se schimbe: ['D', ieșit, revenit (0 = încă nu), linia, stația la ieșire, stația la revenire, km (×100 m), ora aproximativă, [[capătul, liniile, sosit, plecat], …]]
+// Reguli: numai după ce a ajuns o dată la un capăt (drumul de la depou la linie nu e deviere); peste 200 m de traseu la 3 citiri la rând;
+// a ieșit MERGÂND (vagonul 4017, 22.12: un aparat trimitea poziții vechi, de la 7 km, printre cele bune — un salt nu e deviere);
+// drumul spre depou se șterge la intrarea în depou; cine primește de la TPBI cursă pe altă linie a fost mutat, nu deviat.
+const GPS_DEV_DE = '2026-12-23';   // cererea autorului: ziua de 22.12 rămâne cum e
+function _gpsAcasa(v) {   // liniile pe care lucrează: cele sigure (cursa din TPBI) sau, fără ele, cele de la ultimul capăt (1 și 10 se încurcă la STB)
+  const lt = Object.entries(v.lt || {}).filter(q => q[1] >= 10).sort((a, b) => b[1] - a[1]), tot = lt.reduce((q, m) => q + m[1], 0);
+  if (tot >= 30) return lt.filter(q => q[1] >= tot * 0.2).map(q => q[0].replace(/^l/, ''));
+  const h = v.hl.map(String); for (const [a, b] of [['1', '10'], ['10', '1']]) if (h.includes(a) && !h.includes(b)) h.push(b);
+  return h;
+}
+function _gpsDeviere(S, F, v, x, y, o, dt, drept, scrie) {
+  let d = v.dv;
+  for (const q of [d, v.du]) if (q && !Array.isArray(q.cp)) q.cp = [];   // Firebase nu păstrează listele goale
+  const pune = () => {   // pe foaie: când e sigur că nu e doar drumul spre depou
+    const arata = d.r || d.cp.length || !(v.rt || v.ra);
+    if (arata) scrie(d.t, ['D', d.t, d.r || 0, d.h[0], d.a || '', d.b || '', Math.max(0, Math.round(((d.r ? d.k1 : v.km || 0) - d.k0) / 100)), d.q ? 1 : 0, d.cp.map(c => c.slice(0, 4))]);
+    else if (d.vz) scrie(d.t, null);
+    d.vz = arata ? 1 : 0;
+  };
+  const sterge = () => { if (d && d.vz) scrie(d.t, null); delete v.dv; };
+  if (v.s !== 'L') {                                                                     // a intrat în depou
+    if (d && d.w) {
+      d.cp = d.cp.filter(c => Math.hypot(c[4] - x, c[5] - y) > 800);                     // capătul de la poarta depoului nu e deviere
+      if (d.cp.length) { d.r = v.intr || o.ts; d.k1 = v.km || 0; d.b = '@depou'; for (const c of d.cp) c[3] = c[3] || c[6]; pune(); delete v.dv; } else sterge();
+    } else delete v.dv;
+    delete v.pr; delete v.du; return;
+  }
+  if (!Array.isArray(v.hl) || !v.hl.length) { sterge(); delete v.pr; return; }           // n-a ajuns încă la un capăt
+  const H = d ? d.h : _gpsAcasa(v), R = Object.values(F).filter(r => H.includes(String(r.n))); if (!R.length) return;
+  const inB = D => !(x < D.b[0] || x > D.b[1] || y < D.b[2] || y > D.b[3]);
+  let dl = 1e6; for (const r of R) for (const D of r.dirs) if (inB(D)) dl = Math.min(dl, _gpsProj(D, x, y)[0]);
+  const acasa = dl <= 60 || R.some(r => r.cap.some(c => Math.hypot(c.x - x, c.y - y) <= 350));
+  const mutat = !acasa && !!(o.tp && o.r && F[o.r] && !H.includes(String(F[o.r].n)) && F[o.r].dirs.some(D => inB(D) && _gpsProj(D, x, y)[0] <= 60));
+  const salt = dt > 0 && drept > 300 && drept / dt > 20;                                  // peste 70 km/h în linie dreaptă: altă serie de poziții
+  const statia = (px, py) => { let b = null; for (const r of R) for (const s of r.st || []) { const m = Math.hypot(s[1] - px, s[2] - py); if (!b || m < b[1]) b = [s[0], m]; } return b && b[1] <= 700 ? b[0] : ''; };
+  if (!d) {
+    if (v.du && o.ts - v.du.r > 300) delete v.du;
+    if (acasa || mutat) { v.pr = 1; return; }
+    const z = _gpsDepou(S, o.la, o.lo);
+    if (!v.pr || salt || (z && z === (v.dd || v.dn))) { delete v.pr; return; }
+    delete v.pr;
+    v.dv = { t: dt >= 360 ? v.ts : o.ts, q: dt > 120 ? 1 : 0, a: statia(v.lo * GPS_GX, v.la * GPS_GY), k0: Math.round(v.km || 0), h: H, m: dl > 200 ? 1 : 0, cp: [] };
+    return;
+  }
+  if (!d.w) {                                                                             // încă nesigur
+    if (acasa || mutat) { delete v.dv; v.pr = 1; return; }
+    if (salt) { delete v.dv; return; }
+    d.m = dl > 200 ? (d.m || 0) + 1 : 0;
+    if (d.m < 3 || o.ts - d.t < 90) return;
+    if (v.du && d.t - v.du.r < 300 && String(v.du.h) === String(d.h)) { d = v.dv = { ...v.du, r: 0, k1: 0, b: '' }; }   // a trecut doar câteva minute pe traseu: aceeași deviere
+    d.w = 1; delete v.du; pune();
+  } else if (mutat) { d.mt = (d.mt || 0) + 1; if (d.mt >= 3) { sterge(); v.pr = 1; return; } }
+  if (salt) { d.j = 1; delete d.rt; }
+  if (acasa) {
+    if (!d.rt) Object.assign(d, { rt: o.ts, rn: 0, rx: Math.round(x), ry: Math.round(y), rk: Math.round(v.km || 0), rq: dt > 120 ? 1 : 0 });
+    d.rn++;
+    // revenit: 3 citiri la rând pe traseu și a mers pe el (nu doar l-a traversat); după un salt, abia după 5 minute
+    const stat = o.ts - d.rt, gata = d.rn >= 3 && (d.j ? stat >= 300 : (v.c || stat >= 300 || (stat >= 60 && Math.hypot(d.rx - x, d.ry - y) >= 150)));
+    if (!gata) return;
+    if (d.j && !d.cp.length && d.rt - d.t < 600) { sterge(); v.pr = 1; return; }          // a „sărit” înapoi după câteva minute: nu fusese acolo
+    if (d.c) { const c = d.cp.find(q => q[2] === d.c[2]); if (c && !c[3]) c[3] = d.c[6]; }
+    Object.assign(d, { r: d.rt, k1: d.rk, b: statia(d.rx, d.ry), q: d.q || d.rq || d.j ? 1 : 0 }); pune();
+    v.du = { t: d.t, r: d.r, q: d.q, a: d.a, k0: d.k0, h: d.h, cp: d.cp, vz: d.vz }; delete v.dv; v.pr = 1; return;
+  }
+  delete d.rt; if (!salt) d.j = 0;
+  // un capăt al altei linii: a stat acolo cel puțin 2 minute (altfel doar a trecut pe lângă el)
+  let T = null; const aproape = [];
+  for (const r of Object.values(F)) for (const c of r.cap) { const m = Math.hypot(c.x - x, c.y - y); if (m <= 180) { if (!aproape.includes(String(r.n))) aproape.push(String(r.n)); if (!T || m < T.m) T = { ...c, m }; } }
+  const plecat = c => { const q = d.cp.find(w => w[2] === c[2]); if (q && !q[3]) { q[3] = c[6]; return true; } return false; };
+  let nou = false;
+  if (d.c && (T ? Math.hypot(d.c[4] - T.x, d.c[5] - T.y) > 300 : Math.hypot(d.c[4] - x, d.c[5] - y) > 260)) { nou = plecat(d.c); delete d.c; }
+  if (T && !d.c) d.c = [T.n, aproape.sort((a, b) => a - b).slice(0, 3).join(', '), o.ts, 0, Math.round(T.x), Math.round(T.y), o.ts];
+  else if (T) { d.c[6] = o.ts; const q0 = d.cp.find(q => q[2] === d.c[2]); if (q0) q0[6] = o.ts; if (o.ts - d.c[2] >= 120 && !d.cp.some(q => q[2] === d.c[2]) && d.cp.length < 6) { d.cp.push(d.c.slice()); nou = true; } }
+  // mutat pe altă linie și fără TPBI: a făcut ambele capete ale liniei pe care îl dă STB
+  if (nou && o.r && F[o.r] && !H.includes(String(F[o.r].n)) && F[o.r].cap.length > 1 && F[o.r].cap.every(c => d.cp.some(q => Math.hypot(q[4] - c.x, q[5] - c.y) < 300))) { sterge(); return; }
+  if (nou || !!(d.cp.length || !(v.rt || v.ra)) !== !!d.vz) pune();
 }
 const _gpsCale = (env, cale, q) => { const u = urlBroadcast(env, cale); return q ? u + (u.includes('?') ? '&' : '?') + q : u; };
 async function _gpsStare(env) {
@@ -5055,7 +5136,8 @@ async function _gpsMinut(env) {
         // [16.80] capătul din fața porții depoului (Depoul Alexandria, Militari, București Noi): pe bucla de întoarcere
         // tramvaiul iese de pe șinele liniei, dar e tot la capăt. Cât stă la cel mult 150 m de capătul unde a ajuns,
         // depoul se scrie abia după 30 min (cu ora de când a ieșit de pe șine); mai adânc în curte, ca de obicei.
-        const laCap = !!(v.c && Math.hypot(v.cx - x, v.cy - y) <= 150);
+        // [18.1] la fel la capătul unde a ajuns deviat, dacă depoul de acolo nu e al lui (altfel apărea „Intră în Depoul Militari”)
+        const dc = v.dv && v.dv.c, laCap = !!((v.c && Math.hypot(v.cx - x, v.cy - y) <= 150) || (dc && dz !== (v.dd || v.dn) && Math.hypot(dc[4] - x, dc[5] - y) <= 150));
         if (o.ts - v.off >= 90 && (dz || o.ts - v.off >= 600) && (!laCap || o.ts - v.off >= 1800)) {
           if (v.c) { v.cev[2] = Math.max(v.ca, Math.min(v.cd, v.off)); ev(z, k, v.ca.toString(36) + 'C', v.cev); v.c = ''; }   // [16.80] a plecat de la capăt când a intrat în depou
           v.s = 'D'; v.dn = dz || v.dn || ''; v.intr = v.off; if (!v.dd) v.dd = v.dn; v.dx = Math.round(x); v.dy = Math.round(y); v.pi = 0;
@@ -5096,6 +5178,7 @@ async function _gpsMinut(env) {
         if (hl.length) v.hl = hl;
       }
       _gpsRetrag(S, F, v, x, y, o.ts);
+      if (z >= GPS_DEV_DE) _gpsDeviere(S, F, v, x, y, o, dt, drept, (t, arr) => { W[`gps/zi/${_gpsZi(t)}/${k}/dv/${t.toString(36)}D`] = arr; });   // [18.1]
       // cheia „l1” (nu „1”): Firebase face din {"1": …} o listă
       if (v.s === 'L' && L && dt > 0) {
         const lk = 'l' + L.n, mn = Math.min(dt, 300) / 60; v.ln[lk] = Math.round(((v.ln[lk] || 0) + mn) * 10) / 10;
@@ -5366,7 +5449,8 @@ function _gpsTram(pl, x, zi){   // [16.83] + ziua (pentru turele și repartizare
   const peLinie = !(ult && ult[0] === 'R');
   return { pl, nr: _gpsNr(pl, h), dep: h.d || (ies[0] && ies[0][2]) || (intr[0] && intr[0][2]) || '_', E,
     ies: (ies[0] && ies[0][1]) || (M.n ? 0 : h.ies) || 0, intr: peLinie ? 0 : (intr.length ? intr[intr.length - 1][1] : 0),   // [16.78] prima ieșire adevărată (nu manevra)
-    ul: h.ul || (ult ? (ult[2] > 1e9 ? ult[2] : ult[1]) : 0), km: Math.max(0, (h.km || 0) - M.km), nc: h.nc != null ? h.nc : cap.filter(c => c[5]).length, ln, golMin, peLinie, zi: zi || GPS.zi };
+    ul: h.ul || (ult ? (ult[2] > 1e9 ? ult[2] : ult[1]) : 0), km: Math.max(0, (h.km || 0) - M.km), nc: h.nc != null ? h.nc : cap.filter(c => c[5]).length, ln, golMin, peLinie, zi: zi || GPS.zi,
+    dev: Object.values((x && x.dv) || {}).filter(d => Array.isArray(d) && d[1] > 1e9 && (!ln.length || ln.includes(String(d[3])) || (String(d[3]) === '10' && ln.includes('1')) || (String(d[3]) === '1' && ln.includes('10')))).sort((a, b) => a[1] - b[1]) };   // [18.1] devierile de pe traseu
 }
 function _gpsTureZi(zi){
   zi = zi || GPS.zi; const C = GPS._tzm = GPS._tzm || {};   // [16.83] ținute pe fiecare zi (perioada are mai multe)
