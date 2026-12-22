@@ -4907,6 +4907,7 @@ function _gpsDepou(S, la, lo) {
 // [17.3] RETRAGEREA — „R” sub vagon în Mers live. Se recunoaște după drum, nu după tură (tura poate fi greșită: 3865 pe 22.12).
 // După ce a plecat de la un capăt, urmărim distanța până la depoul lui (v.rd = la plecare, v.rm = cea mai mică):
 //   1 = a ieșit de pe linia pe care a lucrat (peste 200 m) și de acolo s-a apropiat de depou cu cel puțin 300 m → se retrage;
+//   3 = [17.4] a ieșit de pe linia lui, dar încă nu s-a apropiat destul → retragere dacă i s-a terminat și tura;
 //   2 = doar se apropie de depou, pe linia lui → retragere numai dacă i s-a terminat și tura (vezi tureLive).
 // Dacă se îndepărtează iar de depou cu peste 500 m, nu se retrăgea.
 function _gpsRetrag(S, F, v, x, y, ts) {
@@ -4982,7 +4983,10 @@ async function _gpsMinut(env) {
         // doar tramvaie: număr de vagon (sub 4100), pe o linie de tramvai, cu poziție
         if (!(f.n > 0 && f.n < 4100) || !_TRAM_RUTE.has(f.r) || !isFinite(f.la) || !isFinite(f.lo)) continue;
         const k = nrLa.get(f.n) || ('V' + f.n), y = obs.get(k) || { la: f.la, lo: f.lo, ts: f.ts, r: '', cu: false, n: f.n, p: '', t: 0 };
-        if (!obs.has(k) || f.ts > y.ts) { y.la = f.la; y.lo = f.lo; y.ts = f.ts; }
+        // [17.4] două aparate pe același tramvai (411: tableta era cu ~5 min în urma aparatului vechi, la 1 km): pozițiile nu se amestecă,
+        // rămâne cea cu înmatriculare cât timp e proaspătă; de la tabletă luăm doar linia
+        const doua = obs.has(k) && f.ts - y.ts < 180 && _gpsDist(y.la, y.lo, f.la, f.lo) > 300;
+        if (!obs.has(k) || (f.ts > y.ts && !doua)) { y.la = f.la; y.lo = f.lo; y.ts = f.ts; }
         y.r = f.r; y.cu = true; y.tp = 1; y.n = f.n; if (!y.t && !y.tl) y.tl = f.n;   // linia de pe cursă e cea bună
         obs.set(k, y); nrLa.set(f.n, k);
       }
@@ -5115,8 +5119,8 @@ async function _gpsMinut(env) {
       const [a, l, zz] = ro.data.split('-').map(Number);
       for (let i = GPS_ZILE + 1; i <= GPS_ZILE + 4; i++) W[`gps/zi/${new Date(Date.UTC(a, l - 1, zz - i)).toISOString().slice(0, 10)}`] = null;
     }
-    // [17.3] cine se retrage acum: { înmatriculare: [1 sigur / 2 doar se apropie de depou, depoul, linia] }
-    { const rg = {}; for (const [k, v] of Object.entries(S.v)) if (v.s === 'L' && v.ts > acumS - 600 && (v.rt || v.ra)) rg[k] = [v.rt ? 1 : 2, v.dd || v.dn || '', String((v.hl || [])[0] || '')];
+    // [17.3] cine se retrage acum: { înmatriculare: [1 sigur / 2 doar se apropie de depou / 3 ieșit de pe linie, depoul, linia, numărul] }
+    { const rg = {}; for (const [k, v] of Object.entries(S.v)) if (v.s === 'L' && v.ts > acumS - 600 && (v.rt || v.ra || v.ro != null)) rg[k] = [v.rt ? 1 : v.ra ? 2 : 3, v.dd || v.dn || '', String((v.hl || [])[0] || ''), v.t || v.tl || v.n || 0];
       W['gps/retrag'] = Object.keys(rg).length ? { t: Date.now(), v: rg } : null; }
     S.t = Date.now(); S.start = S.start || S.t;
     W['gps/meta'] = { t: S.t, start: S.start, n: vazute, tram: Object.keys(S.v).length, ms: Date.now() - t0, er: null };
@@ -5406,8 +5410,12 @@ function _gpsAlocZi(zi){
   // Se vede doar după ce a trecut ora schimbului (cu 30 min); până atunci nu contează.
   const sfarsit = (ex, u) => {
     if(u.n !== 1) return 0;
-    const r = u.b.r; if(r == null || ex.ul < r + 60) return 0;
-    const inDep = !u.x.s2 || u.x.s2.d, R = ex.Rm || [];
+    const r = u.b.r, inDep = !u.x.s2 || u.x.s2.d, R = ex.Rm || []; if(r == null) return 0;
+    // [17.4] nu mai așteptăm o oră când se vede deja că tura nu se potrivește (3865 / 3896 pe 22.12):
+    // tura care intră în depou, dar tramvaiul pleacă în altă cursă după ora intrării; tura care merge mai departe, dar tramvaiul a intrat în depou
+    if(inDep && !R.length && (ex.Cm || []).some(c => c[2] > r + 20)) return 25;
+    if(!inDep){ const r2 = _gpsHM(u.x.s2.r); if(r2 != null && R.some(m => m < r2 - 60)) return 10; }
+    if(ex.ul < r + 60) return 0;
     if(inDep){ const q = R.filter(m => m >= r - 45 && m <= r + 60); if(q.length) return Math.min(...q.map(m => Math.min(6, Math.abs(m - r - 12) * 0.3)));   // cât de aproape de ora de sfârșit (retragerea ține până la ~1 oră)
       // [16.96] n-a intrat în depou și a mers mai departe pe linie (ex. 3853 pe 17/1: tura intră la 11:53, el a mers până la 14:41):
       // nu e tura lui — mai scump decât să sari tramvaiul și tura
@@ -5467,6 +5475,16 @@ function _gpsAlocZi(zi){
   }
   Q.sort((a, b) => a.sc - b.sc);
   for(const q of Q){ if(m.has(q.ex.k) || luate.has(q.u.tk)) continue; m.set(q.ex.k, q.u.b); cost.set(q.ex.k, q.sc); luate.set(q.u.tk, q.sc); }
+  // [17.4] pasul 3 — ce rămâne singur: la un depou, pe o linie, un singur tramvai fără tură (văzut târziu de dimineață, deci fără oră de ieșire bună)
+  // și o singură tură nedată care pornise deja → e a lui (405 cu 9/1 pe 22.12)
+  const rX = {}, rU = {}, pune = (o, k, q) => (o[k] = o[k] || []).push(q);
+  for(const ex of X) if(ex.dep !== '_' && ex.l && ex.em < 660 && (!m.has(ex.k) || cost.get(ex.k) > 12)) pune(rX, ex.dep + '|' + ex.l, ex);
+  for(const u of U) if(u.n === 1 && !(luate.get(u.tk) <= 12)) pune(rU, u.x.dep + '|' + u.x.lin, u);
+  for(const [g, x] of Object.entries(rX)){
+    const u = rU[g]; if(!u || u.length !== 1 || x.length !== 1 || !x[0].ap) continue;
+    const d = x[0].em - u[0].st; if(d < 0 || d > 180 || sfarsit(x[0], u[0]) > 6) continue;
+    m.set(x[0].k, u[0].b); cost.set(x[0].k, 10); luate.set(u[0].tk, 10);
+  }
   if(T.length) A[zi] = { D, m, c: cost };   // indicatorii încă neîncărcați: încercăm iar data viitoare
   return m;
 }
@@ -5501,9 +5519,10 @@ function _gpsSchimburi(t){
       const S = _gpsSchimburi({ pl, zi, E: [I] }); if (!S.length || m > S[S.length - 1].pana + 75) continue;   // retragerea ține până la ~1 oră
       out[pl] = { nr: String(nr(pl, (x && x.h) || {}) || ''), dep: t.dep, tdep: b.x.dep, lin: b.x.lin, tur: b.x.k,
         s: S.map(y => { const o = b.x['s' + y.sch] || {}; return [y.sch, o.i || '', o.r || '']; }) };
-      // [17.3] tura s-a terminat: a plecat de la capătul unde se încheie, cu cel mult 40 min înainte de ora de sfârșit (altă cursă nu mai încape)
+      // [17.3] tura s-a terminat: a plecat de la capătul unde se încheie, între 40 min înainte și 15 min după ora de sfârșit
+      // (altă cursă nu mai încape; dacă pleacă de la capăt mult după, încă lucrează și tura e greșită: 3896 pe 22.12)
       const U = S[S.length - 1], c = t.E.filter(e => e[0] === 'C' && e[1] >= I[1]).pop();
-      if (c && c[2] > 1e9 && _gpsMin(c[2]) >= U.pana - 40 && (!U.c || _gpsCapN(U.c) === _gpsCapN(c[3]))) out[pl].f = 1;
+      if (c && c[2] > 1e9 && _gpsMin(c[2]) >= U.pana - 40 && _gpsMin(c[2]) <= U.pana + 15 && (!U.c || _gpsCapN(U.c) === _gpsCapN(c[3]))) out[pl].f = 1;
     }
     GPS.D = {}; GPS._al = {}; GPS._tzm = {};
     return out;
@@ -5550,9 +5569,9 @@ async function tureLive(env) {
     })().finally(() => { _tureP = null; });
     await _tureP.catch(() => {});
   }
-  const r = _tureMem.r, R = {};   // R: { înmatriculare: [depoul, linia] }
+  const r = _tureMem.r, R = {};   // R: { înmatriculare: [depoul, linia, numărul] }
   const T = r && r.zi === zi && Date.now() - r.la <= 20 * 60e3 ? r.v || {} : {};
-  for (const [pl, [fel, dep, lin]] of Object.entries(await _retragIa(env))) if (fel === 1 || (T[pl] && T[pl].f)) R[pl] = [dep, lin];
+  for (const [pl, [fel, dep, lin, n]] of Object.entries(await _retragIa(env))) if (fel === 1 || (T[pl] && T[pl].f)) R[pl] = [dep, lin, n || 0];
   if (!r || r.zi !== zi || Date.now() - r.la > 20 * 60e3) return { status: 200, corp: { ok: false, zi, v: {}, r: R } };   // mai bine fără ture decât cu unele vechi
   return { status: 200, corp: { ok: true, zi, la: r.la, v: T, r: R } };
 }
