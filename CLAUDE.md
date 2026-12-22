@@ -20,6 +20,7 @@ Site: programstb.com (GitHub Pages, ramura `main`). Totul se scrie în română,
    - comentariile din cod noi se marchează cu `// [16.1]`.
 5. Verificare înainte de commit: `node --check cloudflare-worker/src/index.js` și verificarea sintaxei scripturilor din `index.html`; pornirea paginii în Chromium (Playwright) fără erori.
 6. **Fără „lookbehind” în expresiile regulate** (`(?<=…)`, `(?<!…)`) în `index.html`: iPhone-urile cu iOS sub 16.4 nu-l cunosc și aplicația nu mai pornește deloc. Se verifică cu `grep -n "(?<[=!]" index.html` (trebuie să nu găsească nimic în cod).
+7. Calculul turelor din GPS (`_gpsAlocZi`, `_gpsTram`, `_gpsTureZi`…) se scrie doar în `index.html`; serverul are o copie a lui, pentru Mers live. După orice schimbare acolo: `python3 cloudflare-worker/genereaza-ture.py` (cu `--verifica` spune doar dacă e la zi).
 
 ## Indicatorii de ore (din poze sau PDF)
 Regulile date de autor — se aplică peste tot (tramvai și autobuz, zi de lucru și weekend):

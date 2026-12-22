@@ -1551,6 +1551,10 @@ export default {
       catch (e) { r = { status: 502, corp: { ok: false, eroare: String(e && e.message || e).slice(0, 200) } }; }
       return new Response(JSON.stringify(r.corp), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors } });
     }
+    if (url.pathname === '/live/ture') {                // [17.2] ce tură face fiecare tramvai acum (Mers live)
+      let r; try { r = await tureLive(env); } catch (e) { r = { status: 200, corp: { ok: false, v: {} } }; }
+      return new Response(JSON.stringify(r.corp), { status: r.status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=60', ...cors } });
+    }
     if (url.pathname === '/live/rute-tb') {             // [15.23] traseele troleibuzelor (din GTFS TPBI)
       let r; try { r = await liveRuteTb(url, env); } catch (e) { r = { status: 502, corp: { ok: false, eroare: String(e && e.message || e).slice(0, 200) } }; }
       return new Response(JSON.stringify(r.corp), { status: r.status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=600', ...cors } });
@@ -5129,6 +5133,385 @@ async function _gpsZiCiteste(env, zi) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(zi || '')) zi = lista[lista.length - 1] || '';
   const v = zi ? await getJSON(urlBroadcast(env, `gps/zi/${zi}.json`)).catch(() => null) : null;
   return { ok: true, zi, zile: lista, meta, dz: dz || [], v: v || {} };
+}
+// ══════════════════════════════════════════════════════════════
+// [17.2] TURELE VAGOANELOR ÎN MERS LIVE — GET /live/ture → { ok, zi, la, v: { înmatriculare: { nr, dep, tdep, lin, tur, s: [[sch, „13:26”, „22:04”]] } } }
+// Public: doar vagonul și tura lui de acum (schimburile cu orele din indicatori). Fără istoricul zilei și fără numere de serviciu.
+// Tura se deduce din ieșirile din depou ale zilei (gps/zi/<zi>) și din indicatori, cu ACELAȘI calcul ca „Foi de parcurs” din panou:
+// blocul dintre marcaje e copiat din index.html cu cloudflare-worker/genereaza-ture.py. Se reface la cerere, cel mult o dată la 4 minute
+// (rezultatul stă în gps/ture), ca ziua întreagă să nu se citească din Firebase la fiecare telefon.
+// ══════════════════════════════════════════════════════════════
+const TURE_GPS = (() => {
+  const GPS = { D: {}, zi: '' }; let DB = {};
+  const _dbDepou = dep => DB[dep] || null;
+  const _gpsNr = () => '';   // numărul vagonului se pune la sfârșit
+  // minutul zilei de lucru (03:00 → 27:00), ca în aplicație, dar cu diferența față de UTC ținută minte pe oră (altfel e lent)
+  const oFmt = new Intl.DateTimeFormat('ro-RO', { timeZone: 'Europe/Bucharest', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }), oDif = new Map();
+  const _gpsMin = s => {
+    const k = Math.floor(s / 3600); let d = oDif.get(k);
+    if (d === undefined) { const [h, m] = oFmt.format(new Date(k * 3600e3)).split(':').map(Number); d = h * 60 + m; if (oDif.size > 500) oDif.clear(); oDif.set(k, d); }
+    const x = (d + Math.floor((s - k * 3600) / 60)) % 1440; return x < 180 ? x + 1440 : x;
+  };
+// >>> TURE-GPS (bloc generat din index.html cu genereaza-ture.py — nu se scrie de mână)
+const _TMP_DEP = ['dudesti','giurgiu','victoria','titan','alexandria','colentina','militari','budesti'];
+const _linieK = (k, v) => String((v && v.linie) || String(k).split('/')[1]);
+const SARB={"2026-1-1":"Anul Nou","2026-1-2":"Anul Nou","2026-1-6":"Boboteaza","2026-1-7":"Sf. Ioan Botezătorul","2026-1-24":"Unirea Principatelor","2026-4-10":"Vinerea Mare","2026-4-12":"Paște","2026-4-13":"Paște","2026-5-1":"Ziua Muncii","2026-5-31":"Rusalii","2026-6-1":"Ziua Copilului · Rusalii","2026-8-15":"Sf. Maria","2026-11-30":"Sf. Andrei","2026-12-1":"Ziua Națională","2026-12-25":"Crăciun","2026-12-26":"Crăciun","2027-1-1":"Anul Nou","2027-1-2":"Anul Nou","2027-1-6":"Boboteaza","2027-1-7":"Sf. Ioan Botezătorul","2027-1-24":"Unirea Principatelor","2027-4-30":"Vinerea Mare","2027-5-1":"Ziua Muncii","2027-5-2":"Paște","2027-5-3":"Paște","2027-6-1":"Ziua Copilului","2027-6-20":"Rusalii","2027-6-21":"Rusalii","2027-8-15":"Sf. Maria","2027-11-30":"Sf. Andrei","2027-12-1":"Ziua Națională","2027-12-25":"Crăciun","2027-12-26":"Crăciun","2028-1-1":"Anul Nou","2028-1-2":"Anul Nou","2028-1-6":"Boboteaza","2028-1-7":"Sf. Ioan Botezătorul","2028-1-24":"Unirea Principatelor","2028-4-14":"Vinerea Mare","2028-4-16":"Paște","2028-4-17":"Paște","2028-5-1":"Ziua Muncii","2028-6-1":"Ziua Copilului","2028-6-4":"Rusalii","2028-6-5":"Rusalii","2028-8-15":"Sf. Maria","2028-11-30":"Sf. Andrei","2028-12-1":"Ziua Națională","2028-12-25":"Crăciun","2028-12-26":"Crăciun","2029-1-1":"Anul Nou","2029-1-2":"Anul Nou","2029-1-6":"Boboteaza","2029-1-7":"Sf. Ioan Botezătorul","2029-1-24":"Unirea Principatelor","2029-4-6":"Vinerea Mare","2029-4-8":"Paște","2029-4-9":"Paște","2029-5-1":"Ziua Muncii","2029-5-27":"Rusalii","2029-5-28":"Rusalii","2029-6-1":"Ziua Copilului","2029-8-15":"Sf. Maria","2029-11-30":"Sf. Andrei","2029-12-1":"Ziua Națională","2029-12-25":"Crăciun","2029-12-26":"Crăciun","2030-1-1":"Anul Nou","2030-1-2":"Anul Nou","2030-1-6":"Boboteaza","2030-1-7":"Sf. Ioan Botezătorul","2030-1-24":"Unirea Principatelor","2030-4-26":"Vinerea Mare","2030-4-28":"Paște","2030-4-29":"Paște","2030-5-1":"Ziua Muncii","2030-6-1":"Ziua Copilului","2030-6-16":"Rusalii","2030-6-17":"Rusalii","2030-8-15":"Sf. Maria","2030-11-30":"Sf. Andrei","2030-12-1":"Ziua Națională","2030-12-25":"Crăciun","2030-12-26":"Crăciun","2031-1-1":"Anul Nou","2031-1-2":"Anul Nou","2031-1-6":"Boboteaza","2031-1-7":"Sf. Ioan Botezătorul","2031-1-24":"Unirea Principatelor","2031-4-11":"Vinerea Mare","2031-4-13":"Paște","2031-4-14":"Paște","2031-5-1":"Ziua Muncii","2031-6-1":"Ziua Copilului · Rusalii","2031-6-2":"Rusalii","2031-8-15":"Sf. Maria","2031-11-30":"Sf. Andrei","2031-12-1":"Ziua Națională","2031-12-25":"Crăciun","2031-12-26":"Crăciun","2032-1-1":"Anul Nou","2032-1-2":"Anul Nou","2032-1-6":"Boboteaza","2032-1-7":"Sf. Ioan Botezătorul","2032-1-24":"Unirea Principatelor","2032-4-30":"Vinerea Mare","2032-5-1":"Ziua Muncii","2032-5-2":"Paște","2032-5-3":"Paște","2032-6-1":"Ziua Copilului","2032-6-20":"Rusalii","2032-6-21":"Rusalii","2032-8-15":"Sf. Maria","2032-11-30":"Sf. Andrei","2032-12-1":"Ziua Națională","2032-12-25":"Crăciun","2032-12-26":"Crăciun","2033-1-1":"Anul Nou","2033-1-2":"Anul Nou","2033-1-6":"Boboteaza","2033-1-7":"Sf. Ioan Botezătorul","2033-1-24":"Unirea Principatelor","2033-4-22":"Vinerea Mare","2033-4-24":"Paște","2033-4-25":"Paște","2033-5-1":"Ziua Muncii","2033-6-1":"Ziua Copilului","2033-6-12":"Rusalii","2033-6-13":"Rusalii","2033-8-15":"Sf. Maria","2033-11-30":"Sf. Andrei","2033-12-1":"Ziua Națională","2033-12-25":"Crăciun","2033-12-26":"Crăciun","2034-1-1":"Anul Nou","2034-1-2":"Anul Nou","2034-1-6":"Boboteaza","2034-1-7":"Sf. Ioan Botezătorul","2034-1-24":"Unirea Principatelor","2034-4-7":"Vinerea Mare","2034-4-9":"Paște","2034-4-10":"Paște","2034-5-1":"Ziua Muncii","2034-5-28":"Rusalii","2034-5-29":"Rusalii","2034-6-1":"Ziua Copilului","2034-8-15":"Sf. Maria","2034-11-30":"Sf. Andrei","2034-12-1":"Ziua Națională","2034-12-25":"Crăciun","2034-12-26":"Crăciun","2035-1-1":"Anul Nou","2035-1-2":"Anul Nou","2035-1-6":"Boboteaza","2035-1-7":"Sf. Ioan Botezătorul","2035-1-24":"Unirea Principatelor","2035-4-27":"Vinerea Mare","2035-4-29":"Paște","2035-4-30":"Paște","2035-5-1":"Ziua Muncii","2035-6-1":"Ziua Copilului","2035-6-17":"Rusalii","2035-6-18":"Rusalii","2035-8-15":"Sf. Maria","2035-11-30":"Sf. Andrei","2035-12-1":"Ziua Națională","2035-12-25":"Crăciun","2035-12-26":"Crăciun","2036-1-1":"Anul Nou","2036-1-2":"Anul Nou","2036-1-6":"Boboteaza","2036-1-7":"Sf. Ioan Botezătorul","2036-1-24":"Unirea Principatelor","2036-4-18":"Vinerea Mare","2036-4-20":"Paște","2036-4-21":"Paște","2036-5-1":"Ziua Muncii","2036-6-1":"Ziua Copilului","2036-6-8":"Rusalii","2036-6-9":"Rusalii","2036-8-15":"Sf. Maria","2036-11-30":"Sf. Andrei","2036-12-1":"Ziua Națională","2036-12-25":"Crăciun","2036-12-26":"Crăciun"};
+function getSarb(a,l,z){return SARB[`${a}-${l}-${z}`]||null;}
+function repTipZi(a, l, z){
+  if(getSarb(a, l, z)) return 'd';
+  const d = new Date(a, l-1, z).getDay();
+  return d === 0 ? 'd' : (d === 6 ? 's' : 'l');
+}
+function _normDepou(x){
+  if(!x || typeof x !== 'object') return null;
+  if(!x.zl || typeof x.zl !== 'object') x.zl = {};
+  if(!x.we || typeof x.we !== 'object') x.we = {};
+  return x;
+}
+function _indPatchTabel(t, d){
+  const o = Object.assign({}, t || {});
+  ((d && d.del) || []).forEach(k => { delete o[k]; });
+  Object.entries((d && d.set) || {}).forEach(([k, v]) => { o[k] = v; });
+  return o;
+}
+function _indIstoricPune(dep, intrare){
+  if(!Array.isArray(dep._istoric)) dep._istoric = [];
+  dep._istoric.push(intrare);
+  dep._istoric.sort((a, b) => String(a.pana) < String(b.pana) ? -1 : 1);   // tabelZi caută primul cu `pana` după zi
+}
+function _indAplicaUna(data, p){
+  const V = p.valabilDin;
+  if(p.tip === 'tram' && p.panaLa){   // [9.8] temporar: doar pe perioadă, peste tabelul obișnuit
+    const dep = data[p.dep]; if(!dep) return;
+    if(!Array.isArray(dep._temp)) dep._temp = [];
+    if(!dep._temp.some(x => x.id === p.id)) dep._temp.push({ id:p.id, de:V, pana:p.panaLa, zl:p.zl || {}, we:p.we || {}, nota:p.nota || '', mod:p.mod || '' });
+    return;
+  }
+  if(p.tip === 'tram'){
+    const dep = data[p.dep]; if(!dep) return;
+    const cur = dep._valabilDin || '';
+    const vechi = { zl: dep.zl || {}, we: dep.we || {} };
+    if(V > cur){ _indIstoricPune(dep, { pana: V, zl: vechi.zl, we: vechi.we }); dep._valabilDin = V; }
+    else (dep._istoric || []).forEach(h => { if(h && h.pana > V){ h.zl = _indPatchTabel(h.zl, p.zl); h.we = _indPatchTabel(h.we, p.we); } });
+    dep.zl = _indPatchTabel(vechi.zl, p.zl);
+    dep.we = _indPatchTabel(vechi.we, p.we);
+  } else {
+    const dep = data[p.dep]; if(!dep) return;
+    const O = dep._ore = dep._ore || { l:{}, s:{}, d:{} };
+    const cur = O._valabilDin || '';
+    const vechi = { l: O.l || {}, s: O.s || {}, d: O.d || {} };
+    if(V > cur){
+      if(!Array.isArray(O._istoric)) O._istoric = [];
+      O._istoric.push({ pana: V, l: vechi.l, s: vechi.s, d: vechi.d });
+      O._istoric.sort((a, b) => String(a.pana) < String(b.pana) ? -1 : 1);
+      O._valabilDin = V;
+    } else (O._istoric || []).forEach(h => { if(h && h.pana > V){ h.l = _indPatchTabel(h.l, p.l); h.s = _indPatchTabel(h.s, p.s || p.we); h.d = _indPatchTabel(h.d, p.d || p.we); } });
+    // [v11.36] sâmbăta și duminica separat (p.s / p.d); cele vechi aveau un singur p.we
+    O.l = _indPatchTabel(vechi.l, p.l);
+    O.s = _indPatchTabel(vechi.s, p.s || p.we);
+    O.d = _indPatchTabel(vechi.d, p.d || p.we);
+    // [v11.31] turele noi primesc autobaza celui care le-a pus
+    if(p.baza){
+      const B = O._baza = Object.assign({ l:{}, s:{}, d:{} }, O._baza || {});
+      ['l','s','d'].forEach(t => { B[t] = Object.assign({}, B[t] || {}); });
+      Object.keys((p.l && p.l.set) || {}).forEach(k => { B.l[k] = p.baza; });
+      Object.keys(((p.s || p.we) && (p.s || p.we).set) || {}).forEach(k => { B.s[k] = p.baza; });
+      Object.keys(((p.d || p.we) && (p.d || p.we).set) || {}).forEach(k => { B.d[k] = p.baza; });
+    }
+  }
+}
+function _tempPentru(db, iso){
+  if(!db || !iso || !Array.isArray(db._temp)) return null;
+  let t = null; for(const x of db._temp){ if(x && x.de <= iso && iso <= x.pana) t = x; }
+  return t;
+}
+function _tempLinii(t, we){
+  const T = (we ? t.we : t.zl) || {};
+  const L = new Set(Object.values(T.set || {}).map(v => String(v && v.linie)));
+  if(t.mod === 'del') (T.del || []).forEach(k => L.add(String(k).split('/')[1]));   // [9.9]
+  return L;
+}
+const _tempCache = new Map();
+function _tempTabel(t, we, baza){
+  const k = t.id + '|' + (we ? 1 : 0), c = _tempCache.get(k);
+  if(c && c.baza === baza) return c.out;
+  const T = (we ? t.we : t.zl) || {}, o = {};
+  if(t.mod === 'del'){   // [9.9] doar turele scrise în „del” se scot; restul liniei rămâne
+    const D = new Set(T.del || []);
+    Object.entries(baza || {}).forEach(([k2, v]) => { if(!D.has(k2)) o[k2] = v; });
+  } else {
+    const L = _tempLinii(t, we);
+    Object.entries(baza || {}).forEach(([k2, v]) => { const lin = String((v && v.linie) || k2.split('/')[1]); if(!L.has(lin)) o[k2] = v; });
+  }
+  Object.entries(T.set || {}).forEach(([k2, v]) => { o[k2] = v; });
+  _tempCache.set(k, { baza, out:o });
+  return o;
+}
+function _tabelZiBaza(db, we, cheie, iso){
+  if(iso && db && db._valabilDin && iso < db._valabilDin && Array.isArray(db._istoric)){
+    for(const arh of db._istoric){
+      if(!arh || !arh.pana || iso >= arh.pana) continue;
+      const t = we ? arh.we : arh.zl;
+      if(t && (!cheie || t[cheie])) return t;
+    }
+  }
+  return (we ? db.we : db.zl) || {};
+}
+function tabelZi(db, we, cheie, iso){
+  const baza = _tabelZiBaza(db, we, cheie, iso);
+  const t = _tempPentru(db, iso);
+  return t ? _tempTabel(t, we, baza) : baza;
+}
+function _tabDep(dep, we, iso){ const db = _dbDepou(dep); if(!db) return {}; try{ return tabelZi(db, we, null, iso) || {}; }catch(e){ return (we ? db.we : db.zl) || {}; } }
+const _gpsHM = s => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || '').trim()); if(!m) return null; const x = +m[1] * 60 + +m[2]; return x < 180 ? x + 1440 : x; };
+function _gpsManevre(E){
+  const sterg = new Set(); let km = 0;
+  for(let i = 0; i < E.length; i++){
+    if(E[i][0] !== 'I') continue;
+    let j = i + 1, cap = false;
+    for(; j < E.length && E[j][0] !== 'R' && E[j][0] !== 'I'; j++) if(E[j][0] === 'C') cap = true;
+    if(j >= E.length || E[j][0] !== 'R' || cap) continue;
+    const dur = (E[j][1] - E[i][1]) / 60, k100 = (typeof E[i][4] === 'number' && typeof E[j][4] === 'number') ? E[j][4] - E[i][4] : null;
+    if(dur > 45 && !(k100 != null && k100 < 30)) continue;   // peste 45 min și peste 3 km: o ieșire adevărată (capătul n-a fost prins)
+    for(let q = i; q <= j; q++) sterg.add(q);
+    if(k100 != null && k100 > 0) km += k100 * 100;
+    i = j;
+  }
+  return { E: sterg.size ? E.filter((e, i) => !sterg.has(i)) : E, km, n: sterg.size ? 1 : 0 };
+}
+function _gpsBucle(E){
+  const out = [];
+  for(const e of E){
+    let u = out.length - 1; while(u >= 0 && out[u][0] === 'G') u--;
+    const a = u >= 0 ? out[u] : null;
+    if(e[0] === 'C' && a && a[0] === 'C' && a[3] === e[3] && !e[5] && e[1] - (a[2] || a[1]) <= 20 * 60){ out[u] = a.slice(); out[u][2] = e[2]; continue; }
+    out.push(e);
+  }
+  return out;
+}
+function _gpsFaraIesire(E, h, zi){
+  const ziDe = s => new Date(s * 1000 - 3 * 3600e3).toLocaleDateString('sv-SE', { timeZone:'Europe/Bucharest' });
+  // [16.96] intrarea în depou de aseară (scrisă abia dimineață, când GPS-ul a pornit iar în depou) și golul de peste noapte
+  // nu țin de ziua asta: ieșeau „intrat în depou 23:53” și „23:53 – 04:10 fără semnal”. Golul de noapte spune însă când a pornit GPS-ul.
+  let vazut = 0;
+  if(zi) while(E.length && (E[0][0] === 'R' || E[0][0] === 'G') && ziDe(E[0][1]) < zi){ if(E[0][0] === 'G' && E[0][2] > 1e9) vazut = E[0][2]; E = E.slice(1); }
+  const p0 = E.findIndex(e => e[0] !== 'G'); if(p0 < 0 || E[p0][0] !== 'C') return E;
+  const g = p0 > 0 ? E[0] : null, azi = g && zi && ziDe(g[1]) === zi;   // primul gol: a început azi → era deja pe linie înainte de el
+  const t0 = g ? (azi ? g[1] : g[2]) : (vazut && vazut <= E[p0][1] ? vazut : E[p0][1]);
+  return [['I', t0, h.d || '', 1, null]].concat(azi ? E : E.slice(1));   // golul de peste noapte iese; cele din timpul zilei rămân
+}
+function _gpsTram(pl, x, zi){   // [16.83] + ziua (pentru turele și repartizarea zilei)
+  const h = (x && x.h) || {}, E0 = _gpsFaraIesire(Object.values((x && x.e) || {}).filter(Array.isArray).sort((a, b) => a[1] - b[1]), h, zi || GPS.zi);
+  const M = _gpsManevre(E0), E = _gpsBucle(M.E);   // [16.78] fără manevrele din depou · [16.79] o singură oprire la capăt
+  const ies = E.filter(e => e[0] === 'I'), intr = E.filter(e => e[0] === 'R'), cap = E.filter(e => e[0] === 'C'), gol = E.filter(e => e[0] === 'G');
+  const ult = E.length ? E[E.length - 1] : null;
+  // [16.76] liniile tramvaiului: doar cele pe care a stat cu adevărat (≥ 60 min, sau ≥ 15 min și un sfert din zi);
+  // câteva minute pe altă linie vin din datele STB (linie greșită pe șine comune) și nu contează
+  const lnM = Object.entries(h.ln || {}).map(([l, m]) => [String(l).replace(/^l/, ''), Number(m) || 0]).sort((a, b) => b[1] - a[1]);
+  const lnTot = lnM.reduce((s, x) => s + x[1], 0);
+  let ln = lnM.filter(([, m]) => m >= 60 || (m >= 15 && m >= lnTot * 0.25)).map(x => x[0]);
+  if(!ln.length && lnM.length) ln = [lnM[0][0]];
+  if(!ln.length) cap.forEach(c => { if(c[4] && !ln.includes(String(c[4]))) ln.push(String(c[4])); });
+  // [16.90] liniile 1 și 10 au aceleași capete și ~80% aceleași șine, iar STB dă uneori linia greșită:
+  // (a) unde serverul știe linia sigură (cursa din TPBI, ≥ 60 min în ziua asta), o linie fără minute sigure iese din listă;
+  // (b) o linie pe care depoul tramvaiului nu are nicio tură (ex. Giurgiu pe 10) iese din listă — dacă rămâne alta
+  const lt = h.lt && typeof h.lt === 'object' ? h.lt : null, ltTot = lt ? Object.values(lt).reduce((s, m) => s + (Number(m) || 0), 0) : 0;
+  if(ln.length > 1 && ltTot >= 60){ const f = ln.filter(l => (Number(lt['l' + l]) || 0) >= 5); if(f.length) ln = f; }
+  const dep0 = h.d || (ies[0] && ies[0][2]) || '';
+  if(ln.length > 1 && dep0 && dep0 !== '_'){
+    const surse = (typeof _GPS_DEP_SURSA === 'object' && _GPS_DEP_SURSA[dep0]) || [dep0], are = new Set(_gpsTureZi(zi || GPS.zi).filter(x => surse.includes(x.dep) && _gpsTuraDin(dep0, x.dep, x.lin)).map(x => x.lin));   // [16.97]
+    if(are.size){ const f = ln.filter(l => are.has(l)); if(f.length) ln = f; }
+  }
+  // [16.91] tramvaiul a fost toată ziua pe o singură linie, dar o sosire la capăt are altă linie (STB dă uneori 10 în loc de 1,
+  // fiindcă au aceleași capete): dacă la capătul acela a sosit și pe linia lui, sau e perechea 1 / 10, sosirea e pe linia lui
+  if(ln.length === 1){
+    const L = ln[0], capL = new Set(cap.filter(c => String(c[4]) === L).map(c => c[3])), GEM = { '1': '10', '10': '1' };
+    E.forEach((e, i) => { if(e[0] === 'C' && e[4] != null && String(e[4]) !== L && (capL.has(e[3]) || GEM[L] === String(e[4]))){ const c = e.slice(); c[4] = L; E[i] = c; } });
+  }
+  const golMin = gol.reduce((s, g) => s + Math.round((g[2] - g[1]) / 60), 0);
+  const peLinie = !(ult && ult[0] === 'R');
+  return { pl, nr: _gpsNr(pl, h), dep: h.d || (ies[0] && ies[0][2]) || (intr[0] && intr[0][2]) || '_', E,
+    ies: (ies[0] && ies[0][1]) || (M.n ? 0 : h.ies) || 0, intr: peLinie ? 0 : (intr.length ? intr[intr.length - 1][1] : 0),   // [16.78] prima ieșire adevărată (nu manevra)
+    ul: h.ul || (ult ? (ult[2] > 1e9 ? ult[2] : ult[1]) : 0), km: Math.max(0, (h.km || 0) - M.km), nc: h.nc != null ? h.nc : cap.filter(c => c[5]).length, ln, golMin, peLinie, zi: zi || GPS.zi };
+}
+function _gpsTureZi(zi){
+  zi = zi || GPS.zi; const C = GPS._tzm = GPS._tzm || {};   // [16.83] ținute pe fiecare zi (perioada are mai multe)
+  if(C[zi]) return C[zi];
+  const v = [];
+  try{
+    const [a, l, z] = zi.split('-').map(Number); let we = false; try{ we = repTipZi(a, l, z) !== 'l'; }catch(e){}
+    for(const dep of _TMP_DEP) for(const [k, x] of Object.entries(_tabDep(dep, we, zi))) if(x && x.s1) v.push({ dep, k: String(k).toUpperCase(), lin: _linieK(k, x), s1: x.s1, s2: x.s2 || null });
+  }catch(e){}
+  if(v.length) C[zi] = v;   // indicatorii încă neîncărcați: încercăm iar data viitoare
+  return v;
+}
+const _gpsCapN = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const _GPS_DEP_SURSA = { dudesti: ['dudesti', 'titan'], giurgiu: ['giurgiu', 'titan'], victoria: ['victoria', 'budesti'] };
+const _GPS_TITAN_LIN = { '23': 'giurgiu' };
+const _gpsTuraProprie = (dep, tdep, lin) => tdep === dep || (tdep === 'titan' && _GPS_TITAN_LIN[lin] === dep);
+const _gpsTuraDin = (dep, tdep, lin) => _gpsTuraProprie(dep, tdep, lin) || ((_GPS_DEP_SURSA[dep] || []).includes(tdep) && !(tdep === 'titan' && _GPS_TITAN_LIN[lin]));
+function _gpsAlocZi(zi){
+  const D = GPS.D[zi], A = GPS._al = GPS._al || {};
+  if(A[zi] && A[zi].D === D) return A[zi].m;
+  const T = _gpsTureZi(zi); if(!D || !D.v) return new Map();
+  // ieșirile din depou ale zilei și începuturile de tură (schimbul 1, sau schimbul 2 care iese din depou)
+  const X = [], U = [];
+  for(const x2 of T){ const c = [[1, x2.s1]]; if(x2.s2 && x2.s2.d) c.push([2, x2.s2]); for(const [n, s] of c){ const st = _gpsHM(s.i), r = _gpsHM(s.r); if(st != null && r != null) U.push({ x: x2, n, st, tk: x2.dep + '|' + x2.k + '|' + n, b: { x: x2, n, r, c: s.c || '' } }); } }
+  for(const [pl, x] of Object.entries(D.v)){
+    const t = _gpsTram(pl, x, zi), E = t.E;
+    E.forEach((e, i) => {
+      if(e[0] !== 'I') return;
+      let j = i + 1; while(j < E.length && E[j][0] === 'G') j++;
+      const l1 = E[j] && E[j][0] === 'C' && E[j][4] ? String(E[j][4]) : '';
+      const lin = new Set(t.ln); if(l1 && !t.ln.length) lin.add(l1);   // liniile zilei (fără ele: linia primului capăt) · [16.90] linia primului capăt nu mai adaugă o linie (1 ↔ 10)
+      // [16.95] ce a făcut tramvaiul după ieșire: intrările în depou (până la următoarea ieșire) și ultima poziție
+      const Rm = [], Cm = []; for(let q = i + 1; q < E.length && E[q][0] !== 'I'; q++){ if(E[q][0] === 'R') Rm.push(_gpsMin(E[q][1])); else if(E[q][0] === 'C') Cm.push([_gpsCapN(E[q][3]), _gpsMin(E[q][1]), _gpsMin(E[q][2] > 1e9 ? E[q][2] : E[q][1])]); }
+      const ulE = E.length ? E[E.length - 1] : null, ul = ulE ? _gpsMin(ulE[2] > 1e9 ? ulE[2] : ulE[1]) : 0;
+      X.push({ k: pl + '|' + e[1], em: _gpsMin(e[1]), ap: !!e[3], Rm, Cm, ul: Math.max(ul, t.ul ? _gpsMin(t.ul) : 0), dep: t.dep, lin, l: l1 && (t.ln.includes(l1) || !t.ln.length) ? l1 : (t.ln[0] || l1) });   // [16.95] ap: ora ieșirii e aproximativă (văzut abia pe linie, după ieșire)
+    });
+  }
+  const tarz = (ex, dd) => ex.ap && dd < 0 ? Math.min(0, dd + 8) : dd;   // [16.95] ieșire aproximativă: văzut cu până la 8 min după ieșirea reală
+  // [16.95] sfârșitul schimbului 1 se potrivește? Tura care se termină în depou (schimbul 2 iese din depou, sau nu are schimbul 2):
+  // tramvaiul intră în depou pe la ora de sfârșit. Tura cu schimb la capăt: tramvaiul NU intră în depou înainte de ora schimbului.
+  // Se vede doar după ce a trecut ora schimbului (cu 30 min); până atunci nu contează.
+  const sfarsit = (ex, u) => {
+    if(u.n !== 1) return 0;
+    const r = u.b.r; if(r == null || ex.ul < r + 60) return 0;
+    const inDep = !u.x.s2 || u.x.s2.d, R = ex.Rm || [];
+    if(inDep){ const q = R.filter(m => m >= r - 45 && m <= r + 60); if(q.length) return Math.min(...q.map(m => Math.min(6, Math.abs(m - r - 12) * 0.3)));   // cât de aproape de ora de sfârșit (retragerea ține până la ~1 oră)
+      // [16.96] n-a intrat în depou și a mers mai departe pe linie (ex. 3853 pe 17/1: tura intră la 11:53, el a mers până la 14:41):
+      // nu e tura lui — mai scump decât să sari tramvaiul și tura
+      return (ex.Cm || []).some(c => c[1] > r + 60) ? 25 : 8; }
+    if(R.some(m => m < r - 20)) return 8;
+    // schimbul la capăt: tramvaiul e la capătul schimbului pe la ora schimbului (ture vecine: cu câteva minute înainte / după)
+    const cn = _gpsCapN(u.b.c), q = (ex.Cm || []).filter(c => cn && c[0] === cn && c[1] <= r + 15 && c[2] >= r - 25);
+    return !cn ? 0 : q.length ? Math.min(...q.map(c => Math.min(4, Math.max(0, c[1] - r - 1, r - c[2] - 1) * 0.8))) : 2;
+  };
+  const pen = (ex, u) => ex.dep === '_' || _gpsTuraProprie(ex.dep, u.x.dep, u.x.lin) ? 0 : _gpsTuraDin(ex.dep, u.x.dep, u.x.lin) ? 5 : 12;   // [16.97] Titan pe linii
+  const m = new Map(), luate = new Map(), cost = new Map();   // luate: tura → costul potrivirii · [17.2] cost: ieșirea → costul (pentru Mers live)
+  // [16.89] pasul 1 — ordinea: pe o linie, tramvaiele unui depou ies în ordinea turelor, cu cam același avans (drumul până la capăt).
+  // Ieșirile (sortate) se pun cap la cap cu turele (sortate), cu avansul comun ales între 0 și 30 min care se potrivește cel mai bine;
+  // un tramvai nevăzut sau unul de rezervă se poate sări. Dimineața și după-amiaza separat (alt trafic, alt avans).
+  const grup = {};
+  for(const ex of X) if(ex.dep !== '_' && ex.l) (grup[ex.dep + '|' + ex.l + '|' + (ex.em < 660 ? 'd' : 'p')] = grup[ex.dep + '|' + ex.l + '|' + (ex.em < 660 ? 'd' : 'p')] || []).push(ex);
+  const prop = [];
+  for(const [g, XE] of Object.entries(grup)){
+    const [dep, lin, jum] = g.split('|');
+    const UT = U.filter(u => u.x.lin === lin && _gpsTuraDin(dep, u.x.dep, lin) && (u.st < 660) === (jum === 'd')).sort((a, b) => a.st - b.st);   // [16.97]
+    XE.sort((a, b) => a.em - b.em);
+    if(!UT.length) continue;
+    const nX = XE.length, nU = UT.length, sarT = UT.map(u => _gpsTuraProprie(dep, u.x.dep, u.x.lin) ? 6 : 1), SARX = 14, INF = 1e9;
+    let best = null;
+    for(let B = -5; B <= 30; B++){
+      const dp = Array.from({ length: nX + 1 }, () => new Float64Array(nU + 1).fill(INF)), w = Array.from({ length: nX + 1 }, () => new Int8Array(nU + 1));
+      dp[0][0] = 0;
+      for(let i = 0; i <= nX; i++) for(let j = 0; j <= nU; j++){
+        if(i === 0 && j === 0) continue;
+        let v = INF, f = 0;
+        if(i > 0 && j > 0){ const dd = tarz(XE[i - 1], UT[j - 1].st - XE[i - 1].em - B); if(Math.abs(dd) <= 15){ const c = dp[i - 1][j - 1] + Math.abs(dd) * (dd < 0 ? 1.5 : 1) + pen(XE[i - 1], UT[j - 1]) + sfarsit(XE[i - 1], UT[j - 1]); if(c < v){ v = c; f = 1; } } }
+        if(i > 0 && dp[i - 1][j] + SARX < v){ v = dp[i - 1][j] + SARX; f = 2; }
+        if(j > 0 && dp[i][j - 1] + sarT[j - 1] < v){ v = dp[i][j - 1] + sarT[j - 1]; f = 3; }
+        dp[i][j] = v; w[i][j] = f;
+      }
+      const cost = dp[nX][nU] + Math.abs(B - 8) * 0.6;   // avansul obișnuit (~8 min) contează mai ales când sunt puține tramvaie
+      if(!best || cost < best.cost) best = { cost, B, w };
+    }
+    for(let i = nX, j = nU; i > 0 || j > 0;){
+      const f = best.w[i][j];
+      if(f === 1){ const ex = XE[i - 1], u = UT[j - 1], dd = tarz(ex, u.st - ex.em - best.B); prop.push({ ex, u, c: Math.abs(dd) * (dd < 0 ? 1.5 : 1) + pen(ex, u) + sfarsit(ex, u) }); i--; j--; }
+      else if(f === 2) i--; else j--;
+    }
+  }
+  // o tură luată din două depouri (Titan din Dudești și din Giurgiu): rămâne la potrivirea mai bună
+  prop.sort((a, b) => a.c - b.c);
+  for(const p of prop){ if(m.has(p.ex.k) || luate.has(p.u.tk)) continue; m.set(p.ex.k, p.u.b); cost.set(p.ex.k, p.c); luate.set(p.u.tk, p.c); }
+  // [16.88] pasul 2 — ce a rămas: tura cea mai apropiată, cea care pornește puțin după ieșire; o tură = un tramvai
+  const Q = [];
+  for(const ex of X){
+    if(m.has(ex.k)) continue;
+    for(const u of U){
+      if(luate.has(u.tk) || (ex.lin.size && !ex.lin.has(u.x.lin))) continue;
+      const d = tarz(ex, u.st - ex.em); if(d < -20 || d > 35) continue;
+      Q.push({ ex, u, sc: (d >= 0 ? d : -1.5 * d) + pen(ex, u) + sfarsit(ex, u) });
+    }
+  }
+  Q.sort((a, b) => a.sc - b.sc);
+  for(const q of Q){ if(m.has(q.ex.k) || luate.has(q.u.tk)) continue; m.set(q.ex.k, q.u.b); cost.set(q.ex.k, q.sc); luate.set(q.u.tk, q.sc); }
+  if(T.length) A[zi] = { D, m, c: cost };   // indicatorii încă neîncărcați: încercăm iar data viitoare
+  return m;
+}
+function _gpsSchimburi(t){
+  if(t._sch) return t._sch;
+  const M = _gpsAlocZi(t.zi), seg = [];
+  for(const e of t.E){
+    if(e[0] !== 'I') continue;
+    const best = M.get(t.pl + '|' + e[1]); if(!best) continue;
+    const m = _gpsMin(e[1]), tdep = best.x.dep;
+    seg.push({ sch: best.n, tur: best.x.k, tdep, de: m, pana: best.r, c: best.c });
+    // schimbul 2 care preia tramvaiul la capăt (nu din depou) e tot pe tramvaiul ăsta
+    if(best.n === 1 && best.x.s2 && !best.x.s2.d){ const r2 = _gpsHM(best.x.s2.r); if(r2 != null) seg.push({ sch: 2, tur: best.x.k, tdep, de: best.r, pana: r2, c: best.x.s2.c || '', preia: best.c }); }
+  }
+  return t._sch = seg;
+}
+// <<< TURE-GPS
+  const COST = 12;   // peste atât, potrivirea ieșirii cu tura e prea slabă ca s-o arătăm
+  // db: db.json, ind: indicatorii aprobați ({ id: modificare }), v: gps/zi/<zi>, acum: secunde, nr(pl, h): numărul vagonului
+  function calc(db, ind, v, zi, acum, nr) {
+    DB = {}; for (const d of _TMP_DEP) if (db[d]) DB[d] = JSON.parse(JSON.stringify(db[d]));
+    const incl = new Set(Array.isArray(db._indInclus) ? db._indInclus : []);
+    Object.values(ind || {}).filter(p => p && p.id && p.tip === 'tram' && !incl.has(p.id))
+      .sort((a, b) => (a.aprobatLa || a.cand || 0) - (b.aprobatLa || b.cand || 0)).forEach(p => { try { _indAplicaUna(DB, p); } catch (e) {} });
+    for (const d of Object.keys(DB)) DB[d] = _normDepou(DB[d]);
+    _tempCache.clear(); GPS._tzm = {}; GPS._al = {}; GPS.zi = zi; GPS.D = { [zi]: { v } };
+    const M = _gpsAlocZi(zi), C = (GPS._al[zi] || {}).c, out = {}, m = _gpsMin(acum);
+    for (const [pl, x] of Object.entries(v || {})) {
+      const t = _gpsTram(pl, x, zi); if (!t.peLinie) continue;                       // a intrat în depou
+      const I = t.E.filter(e => e[0] === 'I').pop(); if (!I) continue;               // ieșirea de acum, nu și cea de dimineață
+      const k = pl + '|' + I[1], b = M.get(k); if (!b || (C && C.get(k) > COST)) continue;
+      const S = _gpsSchimburi({ pl, zi, E: [I] }); if (!S.length || m > S[S.length - 1].pana + 75) continue;   // retragerea ține până la ~1 oră
+      out[pl] = { nr: String(nr(pl, (x && x.h) || {}) || ''), dep: t.dep, tdep: b.x.dep, lin: b.x.lin, tur: b.x.k,
+        s: S.map(y => { const o = b.x['s' + y.sch] || {}; return [y.sch, o.i || '', o.r || '']; }) };
+    }
+    GPS.D = {}; GPS._al = {}; GPS._tzm = {};
+    return out;
+  }
+  return { calc };
+})();
+let _tureMem = { t: 0, r: null }, _tureDb = { t: 0, v: null }, _tureP = null;
+async function _tureDbIa() {   // db.json, ținut 30 de minute; doar depourile de tramvai
+  if (_tureDb.v && Date.now() - _tureDb.t < 30 * 60e3) return _tureDb.v;
+  try {
+    const r = await fetch('https://programstb.com/db.json', { cf: { cacheTtl: 900, cacheEverything: true } });
+    if (!r.ok) throw new Error('db.json ' + r.status);
+    const d = await r.json(); if (!d || !d.dudesti) throw new Error('db.json');
+    delete d.autobuze; delete d.troleibuze; _tureDb = { t: Date.now(), v: d };
+  } catch (e) { if (!_tureDb.v) throw e; }
+  return _tureDb.v;
+}
+async function _tureRefa(env, zi) {
+  const [db, ind, v, fl] = await Promise.all([_tureDbIa(), indicatoriPublic(env), getJSON(urlBroadcast(env, `gps/zi/${zi}.json`)), _gpsFlota()]);
+  if (ind.status !== 200) throw new Error('indicatori ' + ind.status);   // fără ei am potrivi cu ore vechi
+  const la = Date.now();
+  const r = { zi, la, v: TURE_GPS.calc(db, ind.corp.aprobate, v || {}, zi, la / 1000, (pl, h) => fl.get(pl) || h.tl || h.t || '') };
+  await _fbPut(env, 'gps/ture', r).catch(() => {});
+  return r;
+}
+async function tureLive(env) {
+  const zi = _gpsZi(Date.now() / 1000), bun = r => r && r.zi === zi && Date.now() - r.la < 4 * 60e3;
+  if (!bun(_tureMem.r) && Date.now() - _tureMem.t > 20e3) {
+    // o singură refacere deodată; celelalte cereri o așteaptă pe ea
+    _tureP = _tureP || (async () => {
+      try {
+        let r = await getJSON(urlBroadcast(env, 'gps/ture.json')).catch(() => null);   // poate a făcut-o deja alt server
+        if (!bun(r)) r = await _tureRefa(env, zi);
+        _tureMem.r = r;
+      } finally { _tureMem.t = Date.now(); }
+    })().finally(() => { _tureP = null; });
+    await _tureP.catch(() => {});
+  }
+  const r = _tureMem.r;
+  if (!r || r.zi !== zi || Date.now() - r.la > 20 * 60e3) return { status: 200, corp: { ok: false, zi, v: {} } };   // mai bine fără ture decât cu unele vechi
+  return { status: 200, corp: { ok: true, zi, la: r.la, v: r.v || {} } };
 }
 // ══════════════════════════════════════════════════════════════
 // [13.0] ORARUL OFICIAL (GTFS static TPBI) → „+3 / −2” lângă fiecare tramvai în Mers live.
