@@ -5480,6 +5480,16 @@ function _gpsAlocZi(zi){
   }
   Q.sort((a, b) => a.sc - b.sc);
   for(const q of Q){ if(m.has(q.ex.k) || luate.has(q.u.tk)) continue; m.set(q.ex.k, q.u.b); cost.set(q.ex.k, q.sc); luate.set(q.u.tk, q.sc); }
+  // [17.7] vagonul ieșit după-amiaza a primit altă tură (sau niciuna), deși tura lui de dimineață a rămas nedată și pornește cam atunci:
+  // și-o ia înapoi (22.12: 3865 pe 18/5 a ieșit înaintea lui 411 pe 16/5; în ordinea ieșirilor, 411 primea 5/5, iar 16/5 rămânea liberă)
+  const dimT = new Map(); for(const ex of X){ const b = m.get(ex.k); if(b && b.n === 1) dimT.set(ex.k.split('|')[0], b.x.dep + '|' + b.x.k); }
+  for(const ex of X){
+    const a = ex.em >= 660 && dimT.get(ex.k.split('|')[0]), are = m.get(ex.k); if(!a || (are && (are.n === 1 || are.x.dep + '|' + are.x.k === a))) continue;
+    const u = U.find(u => u.n === 2 && u.x.dep + '|' + u.x.k === a); if(!u || luate.has(u.tk) || (ex.lin.size && !ex.lin.has(u.x.lin))) continue;
+    const d = u.st - ex.em; if(d < -6 || d > 18) continue;
+    if(are) luate.delete(are.x.dep + '|' + are.x.k + '|' + are.n);
+    const c = Math.abs(d - 8) * 0.5; m.set(ex.k, u.b); cost.set(ex.k, c); luate.set(u.tk, c);
+  }
   // [17.4] pasul 3 — ce rămâne singur: la un depou, pe o linie, un singur tramvai fără tură (văzut târziu de dimineață, deci fără oră de ieșire bună)
   // și o singură tură nedată care pornise deja → e a lui (405 cu 9/1 pe 22.12)
   const rX = {}, rU = {}, pune = (o, k, q) => (o[k] = o[k] || []).push(q);
