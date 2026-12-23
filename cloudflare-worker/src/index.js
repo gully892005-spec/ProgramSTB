@@ -4451,7 +4451,9 @@ async function _liveVehicule() {
     // [10.4] STB trimite unele tramvaie ale liniei 7 cu codul liniei de autobuz 135 (214):
     // 27.10, 4005 (B 02828) și B 02831, pe șinele liniei 7. Doar la numere de tramvai (B + 5 cifre),
     // autobuzele 135 adevărate au alt fel de număr și rămân neatinse.
-    for (const x of lista) { const a = LV_COD_TRAM[x.r]; if (a && /^B\d{5}$/.test(_plNorm(x.n))) { x.r = a; x.corectat = 1; } }
+    const trol = await _gpsTroleibuze();   // [18.2] un troleibuz dat pe o linie de tramvai: linia e greșită
+    for (const x of lista) if (trol.has(_plNorm(x.n))) { x.tb = 1; if (_TRAM_RUTE.has(x.r)) x.r = ''; }
+    for (const x of lista) { const a = LV_COD_TRAM[x.r]; if (a && !x.tb && /^B\d{5}$/.test(_plNorm(x.n))) { x.r = a; x.corectat = 1; } }
     // [13.1] Tramvai dat de STB pe o linie pe care fizic NU e (ex. 163 dat pe 27, dar pe șinele liniei 7):
     // ținem minte liniile de tramvai pe ale căror șine este acum (≤ 40 m). /live?r= îl arată și acolo,
     // cu semnul „?” (neconfirmat) — unde liniile au șine comune nu putem ști sigur pe care e.
@@ -4459,6 +4461,7 @@ async function _liveVehicule() {
       const F = await _lvFormeIa();
       if (F) for (const x of lista) {
         if (!/^B\d{5}$/.test(_plNorm(x.n)) || !isFinite(x.la) || !isFinite(x.lo)) continue;
+        if (x.tb) continue;   // [18.2]
         if (x.r && F[x.r]) continue;   // [13.2] STB îl dă pe o linie de tramvai: rămâne acolo (cerut de Mara — doar necunoscuții primesc „?”)
         // [14.10] troleibuzele (număr B + 5 cifre, ca tramvaiele) care merg pe aceeași stradă cu șinele nu sunt tramvaie
         if (x.r && _lvTipNume[String(GTFS_LINII[x.r] || '').toUpperCase()] === 11) continue;
@@ -4787,7 +4790,11 @@ const GPS_DEP_LINII = { dudesti: ['1', '5', '7', '10'], giurgiu: ['1', '7', '25'
 let _gpsF = { t: 0, v: null }, _gpsS = null, _gpsRuleaza = false;
 // [16.99] tabelul flotei de tramvaie (înmatriculare → număr de vagon), același pe care îl folosesc aplicația (Mers live) și info.stb.ro:
 // proiectul public nextb (licență MIT). Se ia o dată pe zi; dacă nu merge, rămâne cel vechi (sau gol).
-let _gpsFl = { t: 0, m: new Map() };
+// [18.2] tb = înmatriculările troleibuzelor (B + 5 cifre, la fel ca tramvaiele). Pe 23.12, dimineața, STB a dat 17 troleibuze pe linii de tramvai
+// (B01322 de pe 66, B06924 de pe 69): serverul le ținea drept tramvaie și le dădea turele de la 04:00 (1/1 a lui 208).
+let _gpsFl = { t: 0, m: new Map(), tb: new Set() };
+async function _gpsTroleibuze() { try { await _gpsFlota(); } catch (e) {} return _gpsFl.tb; }
+const _gpsFaraTrol = (v, tb) => { const o = {}; for (const [k, x] of Object.entries(v || {})) if (!tb.has(k)) o[k] = x; return o; };
 async function _gpsFlota() {
   if (Date.now() - _gpsFl.t < 24 * 3600e3) return _gpsFl.m;
   _gpsFl.t = Date.now() - 23 * 3600e3;   // dacă crapă, mai încercăm peste o oră
@@ -4797,7 +4804,12 @@ async function _gpsFlota() {
     const o = await r.json(), m = new Map();
     for (const [k, x] of Object.entries(o || {})) { const n = Number(x && x.inventory); if (!(n > 0 && n < 4100)) continue; for (const pl of [k, x.plate]) { const c = _plNorm(pl); if (/^B\d{5}$/.test(c) && !m.has(c)) m.set(c, n); } }
     for (const [pl, n] of Object.entries(LV_PARC)) m.set(pl, n);   // ce am stabilit noi are întâietate
-    if (m.size) _gpsFl = { t: Date.now(), m };
+    let tb = _gpsFl.tb;   // [18.2] fără tabelul troleibuzelor merge tot ca înainte
+    try {
+      const q = await fetch('https://raw.githubusercontent.com/rocristoi/nextb-web/main/lib/vehicles/fleet/trolleybus-by-plate.json', { cf: { cacheTtl: 86400, cacheEverything: true } });
+      if (q.ok) { const a = new Set(); for (const [k, x] of Object.entries((await q.json()) || {})) for (const pl of [k, x && x.plate]) { const c = _plNorm(pl); if (/^B\d{5}$/.test(c) && !m.has(c)) a.add(c); } if (a.size) tb = a; }
+    } catch (e) {}
+    if (m.size) _gpsFl = { t: Date.now(), m, tb };
   } catch (e) {}
   return _gpsFl.m;
 }
@@ -5025,10 +5037,10 @@ async function _gpsMinut(env) {
     const [mo, tp, st0] = await Promise.all([_liveVehicule().catch(() => []), _liveTpbi().catch(() => []), _gpsStare(env)]);
     const { S, meta } = st0, W = {}, acumS = Math.round(Date.now() / 1000);
     // ── 1. pozițiile de acum, pe înmatriculare (cea mai nouă dintre cele două surse) ──
-    const obs = new Map();
+    const obs = new Map(), trol = await _gpsTroleibuze();   // [18.2]
     const ts0 = t => { t = Number(t) || 0; return t > 1e12 ? Math.round(t / 1000) : t; };
     for (const x of mo) {
-      const k = _plNorm(x.n); if (!/^B\d{5}$/.test(k) || !isFinite(x.la) || !isFinite(x.lo)) continue;
+      const k = _plNorm(x.n); if (!/^B\d{5}$/.test(k) || trol.has(k) || !isFinite(x.la) || !isFinite(x.lo)) continue;
       const tip = x.r ? _lvTipNume[String(GTFS_LINII[x.r] || '').toUpperCase()] : null;
       const pc = Number(x.t) || Number(x.p) || 0;
       if (tip === 11 || (pc >= 5000 && pc < 8000)) continue;                       // troleibuz
@@ -5037,7 +5049,7 @@ async function _gpsMinut(env) {
         p: String(x.p || '').slice(0, 12), t: Number(x.t) > 0 ? Number(x.t) : 0 });   // [16.76] p = codul aparatului GPS (nu numărul tramvaiului!), t = codul din evidență
     }
     for (const o of tp) {
-      const k = _plNorm(o.nr); if (!/^B\d{5}$/.test(k) || !isFinite(o.la) || !isFinite(o.lo)) continue;
+      const k = _plNorm(o.nr); if (!/^B\d{5}$/.test(k) || trol.has(k) || !isFinite(o.la) || !isFinite(o.lo)) continue;
       const tram = _TRAM_RUTE.has(o.r), m = obs.get(k), ts = ts0(o.ts), lab = Number(o.lab) > 0 ? Number(o.lab) : 0;
       if (lab >= 5000 && lab < 8000) continue;
       if (o.r && !tram && !m) continue;
@@ -5192,7 +5204,7 @@ async function _gpsMinut(env) {
       if (W[`gps/zi/${z}/${k}/h`] === 0 || (laCinci && (v.s === 'L' || v.intr))) W[`gps/zi/${z}/${k}/h`] = antet(k, v);
     }
     // ── 3. tramvaiele nevăzute de 3 zile ies din stare ──
-    for (const [k, v] of Object.entries(S.v)) if (!v.ts || v.ts < acumS - 3 * 86400) delete S.v[k];
+    for (const [k, v] of Object.entries(S.v)) if (!v.ts || v.ts < acumS - 3 * 86400 || trol.has(k)) delete S.v[k];   // [18.2] + troleibuzele
     // ── 4. o dată pe noapte (02:00–02:59): învățăm depourile fără stație, după locul unde dorm tramvaiele ──
     const ro = acumRo(); ro.h = Math.floor(ro.minute / 60);
     if (ro.h === 2 && S.dzZi !== ro.data) { S.dzZi = ro.data; try { _gpsInvataDepouri(S); W['gps/depouri'] = S.dz; } catch (e) {} }
@@ -5249,7 +5261,7 @@ async function _gpsZiCiteste(env, zi) {
   if (zi === '-') return { ok: true, zi: '', zile: lista, meta, dz: dz || [], v: {} };   // doar starea (cardul din Statistici)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(zi || '')) zi = lista[lista.length - 1] || '';
   const v = zi ? await getJSON(urlBroadcast(env, `gps/zi/${zi}.json`)).catch(() => null) : null;
-  return { ok: true, zi, zile: lista, meta, dz: dz || [], v: v || {} };
+  return { ok: true, zi, zile: lista, meta, dz: dz || [], v: _gpsFaraTrol(v, await _gpsTroleibuze()) };   // [18.2] și din zilele deja scrise
 }
 // ══════════════════════════════════════════════════════════════
 // [17.2] TURELE VAGOANELOR ÎN MERS LIVE — GET /live/ture → { ok, zi, la, v: { înmatriculare: { nr, dep, tdep, lin, tur, s: [[sch, „13:26”, „22:04”]] } }, r: { înmatriculare: [depoul, linia] } — se retrag }
@@ -5654,7 +5666,7 @@ async function _tureRefa(env, zi) {
   const [db, ind, v, fl] = await Promise.all([_tureDbIa(), indicatoriPublic(env), getJSON(urlBroadcast(env, `gps/zi/${zi}.json`)), _gpsFlota()]);
   if (ind.status !== 200) throw new Error('indicatori ' + ind.status);   // fără ei am potrivi cu ore vechi
   const la = Date.now();
-  const r = { zi, la, v: TURE_GPS.calc(db, ind.corp.aprobate, v || {}, zi, la / 1000, (pl, h) => fl.get(pl) || h.tl || h.t || '') };
+  const r = { zi, la, v: TURE_GPS.calc(db, ind.corp.aprobate, _gpsFaraTrol(v, _gpsFl.tb), zi, la / 1000, (pl, h) => fl.get(pl) || h.tl || h.t || '') };
   await _fbPut(env, 'gps/ture', r).catch(() => {});
   return r;
 }
