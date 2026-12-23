@@ -5554,6 +5554,7 @@ function _gpsAlocZi(zi){
     XE.sort((a, b) => a.em - b.em);
     if(!UT.length) continue;
     const nX = XE.length, nU = UT.length, sarT = UT.map(u => _gpsTuraProprie(dep, u.x.dep, u.x.lin) ? 6 : 1), SARX = 14, INF = 1e9;
+    // [18.6] ieșirea aproximativă costă cu 3 mai mult la împărțire: tura o ia întâi vagonul cu ora sigură (pe 41, cele prinse târziu le luau turele)
     let best = null;
     for(let B = -5; B <= 30; B++){
       const dp = Array.from({ length: nX + 1 }, () => new Float64Array(nU + 1).fill(INF)), w = Array.from({ length: nX + 1 }, () => new Int8Array(nU + 1));
@@ -5561,7 +5562,7 @@ function _gpsAlocZi(zi){
       for(let i = 0; i <= nX; i++) for(let j = 0; j <= nU; j++){
         if(i === 0 && j === 0) continue;
         let v = INF, f = 0;
-        if(i > 0 && j > 0){ const dd = tarz(XE[i - 1], UT[j - 1].st - XE[i - 1].em - B); if(Math.abs(dd) <= 15){ const c = dp[i - 1][j - 1] + Math.abs(dd) * (dd < 0 ? 1.5 : 1) * ace(XE[i - 1], UT[j - 1]) + pen(XE[i - 1], UT[j - 1]) + sfarsit(XE[i - 1], UT[j - 1]) + alta(XE[i - 1], UT[j - 1]); if(c < v){ v = c; f = 1; } } }
+        if(i > 0 && j > 0){ const dd = tarz(XE[i - 1], UT[j - 1].st - XE[i - 1].em - B); if(Math.abs(dd) <= 15){ const c = dp[i - 1][j - 1] + Math.abs(dd) * (dd < 0 ? 1.5 : 1) * ace(XE[i - 1], UT[j - 1]) + pen(XE[i - 1], UT[j - 1]) + sfarsit(XE[i - 1], UT[j - 1]) + alta(XE[i - 1], UT[j - 1]) + (XE[i - 1].ap ? 3 : 0); if(c < v){ v = c; f = 1; } } }
         if(i > 0 && dp[i - 1][j] + SARX < v){ v = dp[i - 1][j] + SARX; f = 2; }
         if(j > 0 && dp[i][j - 1] + sarT[j - 1] < v){ v = dp[i][j - 1] + sarT[j - 1]; f = 3; }
         dp[i][j] = v; w[i][j] = f;
@@ -5685,22 +5686,28 @@ function _gpsAlocZi(zi){
         if(n >= 2 && da >= n * 0.75){ const b = m.get(ex.k), tk = b.x.dep + '|' + b.x.k + '|' + b.n; vechi.push([ex, b, tk, cost.get(ex.k), luate.get(tk)]); luate.delete(tk); m.delete(ex.k); cost.delete(ex.k); }
       }
       const lib = TL.filter(u => !(luate.get(u.tk) <= 12)), nI = inele.length;
-      for(const I of inele){ const N = I.length;
-        for(let i = 0; i < N; i++){
-          const a = bun(I[i]), a0 = bun(I[(i - 1 + N) % N]); if(!a || !a0 || bun(I[(i + 1) % N])) continue;
-          const G = []; let j = i + 1; while(j < i + N && !bun(I[j % N])) G.push(I[j++ % N]);
-          const b = bun(I[j % N]), b1 = bun(I[(j + 1) % N]); if(!b || !b1 || G.length > 3) continue;
-          if(dist(a0, a) > 5 || dist(b, b1) > 5 || !dist(a0, a) || !dist(b, b1) || dist(a, b) > G.length + 3) continue;   // vecinii înșiși trebuie să fie la rând
-          const L = lib.filter(u => { const q = parseInt(u.x.k, 10), d = dist(a, q); return d > 0 && d < dist(a, b); }).sort((x, y) => dist(a, parseInt(x.x.k, 10)) - dist(a, parseInt(y.x.k, 10)));
-          if(L.length !== G.length) continue;
-          G.forEach((ex, z) => { const w = vot.get(ex) || new Map(); w.set(L[z], (w.get(L[z]) || 0) + 1); vot.set(ex, w); });
+      // [18.6] și pe rândul fiecărui depou: pe 41 vagoanele din București Noi / Victoria intră printre cele din Alexandria, iar între ale Alexandriei
+      // ordinea se vede limpede (23.12: 28 ? 2 ? 4 ? ? ? 8 → 1, 3, 5, 6, 7). Vecinii vecinilor se caută mai departe, peste vagoanele fără tură.
+      const deps = [...new Set(LX.map(ex => ex.dep))].filter(d => d !== '_' && TL.some(u => u.x.dep === d));
+      for(const I0 of inele){ const vz = new Map();
+        for(const dd of ['', ...deps]){
+          const I = dd ? I0.filter(ex => ex.dep === dd && (!bun(ex) || m.get(ex.k).x.dep === dd)) : I0, lb = dd ? lib.filter(u => u.x.dep === dd) : lib, N = I.length; if(N < 6) continue;
+          const langa = (i, sens, a) => { for(let z = 1, n = 0; z < N && n < 3; z++){ const q = bun(I[((i + sens * z) % N + N) % N]); if(!q) continue; n++; const d = sens < 0 ? dist(q, a) : dist(a, q); if(d && d <= 5) return true; } return false; };
+          for(let i = 0; i < N; i++){
+            const a = bun(I[i]); if(!a || bun(I[(i + 1) % N])) continue;
+            const G = []; let j = i + 1; while(j < i + N && !bun(I[j % N])) G.push(I[j++ % N]);
+            const b = bun(I[j % N]); if(!b || a === b || G.length > 3 || dist(a, b) > G.length + (dd ? 4 : 3) || !langa(i, -1, a) || !langa(j % N, 1, b)) continue;   // vecinii înșiși trebuie să fie la rând
+            const L = lb.filter(u => { const q = parseInt(u.x.k, 10), d = dist(a, q); return d > 0 && d < dist(a, b); }).sort((x, y) => dist(a, parseInt(x.x.k, 10)) - dist(a, parseInt(y.x.k, 10)));
+            if(L.length === G.length) G.forEach((ex, z) => { const e = vz.get(ex); if(e === undefined) vz.set(ex, L[z]); else if(e !== L[z]) vz.set(ex, null); });
+          }
         }
+        for(const [ex, u] of vz) if(u){ const w = vot.get(ex) || new Map(); w.set(u, (w.get(u) || 0) + 1); vot.set(ex, w); }
       }
       const P = [];
       for(const [ex, w] of vot){ const [u, n] = [...w].sort((a, b) => b[1] - a[1])[0], tot = [...w.values()].reduce((a, b) => a + b, 0); if(n < 2 || n < tot * 0.75 || n * 2 < nI) continue; P.push([n, ex, u]); }
       for(const [n, ex, u] of P.sort((a, b) => b[0] - a[0])){
         if(luate.get(u.tk) <= 12 || P.some(p => p[2] === u && p[1] !== ex && p[0] === n) || (ex.dep !== '_' && !_gpsTuraProprie(ex.dep, u.x.dep, lin))) continue;
-        const d = ex.em - u.st; if(!ex.ap || d < -40 || d > 200 || sfarsit(ex, u) >= 8) continue;
+        const d = ex.em - u.st; if(!ex.ap || d < -40 || d > 400 || sfarsit(ex, u) >= 8) continue;
         const are = m.get(ex.k); if(are) luate.delete(are.x.dep + '|' + are.x.k + '|' + are.n);
         const z = X.find(q => q !== ex && m.get(q.k) === u.b); if(z){ m.delete(z.k); cost.delete(z.k); }
         m.set(ex.k, u.b); cost.set(ex.k, 11); luate.set(u.tk, 11);
