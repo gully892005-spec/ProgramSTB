@@ -5567,7 +5567,7 @@ function _gpsAlocZi(zi){
         if(i === 0 && j === 0) continue;
         let v = INF, f = 0;
         if(i > 0 && j > 0){ const dd = tarz(XE[i - 1], UT[j - 1].st - XE[i - 1].em - B); if(Math.abs(dd) <= 15){ const c = dp[i - 1][j - 1] + Math.abs(dd) * (dd < 0 ? 1.5 : 1) * ace(XE[i - 1], UT[j - 1]) + pen(XE[i - 1], UT[j - 1]) + sfarsit(XE[i - 1], UT[j - 1]) + alta(XE[i - 1], UT[j - 1]) + (XE[i - 1].ap ? 3 : 0); if(c < v){ v = c; f = 1; } } }
-        if(i > 0 && dp[i - 1][j] + SARX < v){ v = dp[i - 1][j] + SARX; f = 2; }
+        { const sx = i > 0 && XE[i - 1].ap ? 6 : SARX; if(i > 0 && dp[i - 1][j] + sx < v){ v = dp[i - 1][j] + sx; f = 2; } }   // [18.8] cel cu ora aproximativă se sare mai ușor decât să împingă de pe tură unul cu ora sigură
         if(j > 0 && dp[i][j - 1] + sarT[j - 1] < v){ v = dp[i][j - 1] + sarT[j - 1]; f = 3; }
         dp[i][j] = v; w[i][j] = f;
       }
@@ -5679,12 +5679,37 @@ function _gpsAlocZi(zi){
         if(P.length >= 8) inele.push(P.sort((a, b) => b[0] - a[0]).map(q => q[1]));
       }
       if(inele.length < 2) continue;
+      // [18.8] întâi între vagoanele cu ora SIGURĂ, pe rândul depoului lor: câte vagoane cu ora aproximativă sunt între două sigure, atâtea ture lipsesc
+      // între ele → se pun strict la rând, chiar dacă după oră primiseră altă tură (41 pe 23.12: între 4 și 12 erau șase vagoane și turele 5 6 7 8 10 11).
+      const fix = new Set(), sig = ex => ex.ap && !fix.has(ex) ? 0 : bun(ex), pd = new Map();
+      for(const d of new Set(LX.map(ex => ex.dep))) if(d !== '_') for(const I0 of inele){
+        const I = I0.filter(ex => ex.dep === d && (!bun(ex) || m.get(ex.k).x.dep === d)), N = I.length; if(N < 6) continue;
+        const tin = new Set(I.filter(sig).map(ex => sig(ex))), lb = TL.filter(u => u.x.dep === d && !tin.has(parseInt(u.x.k, 10)));
+        const langa = (i, sens, a) => { for(let z = 1, n = 0; z < N && n < 3; z++){ const q = sig(I[((i + sens * z) % N + N) % N]); if(!q) continue; n++; const e = sens < 0 ? dist(q, a) : dist(a, q); if(e && e <= 6) return true; } return false; };
+        for(let i = 0; i < N; i++){
+          const a = sig(I[i]); if(!a || sig(I[(i + 1) % N])) continue;
+          const G = []; let j = i + 1; while(j < i + N && !sig(I[j % N])) G.push(I[j++ % N]);
+          const b = sig(I[j % N]); if(!b || a === b || G.length > 7 || G.some(ex => !ex.ap) || dist(a, b) > G.length + 5 || (!langa(i, -1, a) && !langa(j % N, 1, b))) continue;
+          const nr = u => dist(a, parseInt(u.x.k, 10)), L = lb.filter(u => nr(u) > 0 && nr(u) < dist(a, b)).sort((x, y) => nr(x) - nr(y));
+          if(L.length === G.length) G.forEach((ex, z) => { const w = pd.get(ex) || new Map(); w.set(L[z], (w.get(L[z]) || 0) + 1); pd.set(ex, w); });
+        }
+      }
+      { const P = [], nI = inele.length;
+        for(const [ex, w] of pd){ const [u, n] = [...w].sort((a, b) => b[1] - a[1])[0], tot = [...w.values()].reduce((a, b) => a + b, 0), d = ex.em - u.st; if(n >= 2 && n >= tot * 0.6 && n * 2 >= nI && d > -40 && d < 400 && sfarsit(ex, u) < 8) P.push([n, ex, u]); }
+        for(const [n, ex, u] of P.sort((a, b) => b[0] - a[0])){
+          if([...fix].some(e => m.get(e.k) === u.b) || P.some(p => p[2] === u && p[1] !== ex && p[0] === n)) continue;
+          fix.add(ex); const are = m.get(ex.k); if(are === u.b){ cost.set(ex.k, Math.min(11, cost.get(ex.k))); continue; }
+          if(are) luate.delete(are.x.dep + '|' + are.x.k + '|' + are.n);
+          const z = X.find(q => q !== ex && m.get(q.k) === u.b); if(z){ m.delete(z.k); cost.delete(z.k); }
+          m.set(ex.k, u.b); cost.set(ex.k, 11); luate.set(u.tk, 11);
+        }
+      }
       // tura dată după o oră de ieșire aproximativă, dar care pe linie nu e deloc la rândul ei (vecinii cu ora sigură au alte numere), nu e a lui
       for(const ex of LX){
-        const q = ex.ap && bun(ex); if(!q) continue; let da = 0, n = 0;
+        const q = ex.ap && !fix.has(ex) && bun(ex); if(!q) continue; let da = 0, n = 0;
         for(const I of inele){ const N = I.length, i = I.indexOf(ex); if(i < 0) continue; let a = 0, b = 0, pa = 0, pb = 0;
-          for(let z = 1; z < N && !a; z++){ const e = I[(i - z + N) % N]; if(!e.ap && bun(e)){ a = bun(e); pa = z; } }
-          for(let z = 1; z < N && !b; z++){ const e = I[(i + z) % N]; if(!e.ap && bun(e)){ b = bun(e); pb = z; } }
+          for(let z = 1; z < N && !a; z++){ const e = I[(i - z + N) % N]; if(sig(e)){ a = bun(e); pa = z; } }
+          for(let z = 1; z < N && !b; z++){ const e = I[(i + z) % N]; if(sig(e)){ b = bun(e); pb = z; } }
           if(!a || !b || a === b || dist(a, b) > 8 || pa > 3 || pb > 3) continue; n++;
           if(dist(a, q) >= dist(a, b) && Math.min(dist(q, a), dist(b, q)) >= 3) da++; }
         if(n >= 2 && da >= n * 0.75){ const b = m.get(ex.k), tk = b.x.dep + '|' + b.x.k + '|' + b.n; vechi.push([ex, b, tk, cost.get(ex.k), luate.get(tk)]); luate.delete(tk); m.delete(ex.k); cost.delete(ex.k); }
