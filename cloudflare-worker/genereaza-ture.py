@@ -6,7 +6,7 @@
 #   python3 cloudflare-worker/genereaza-ture.py --verifica  doar spune dacă blocul e la zi
 import os, re, sys
 
-NUME = ['_TMP_DEP', '_linieK', 'SARB', 'getSarb', 'repTipZi', '_normDepou', '_indPatchTabel', '_indIstoricPune', '_indAplicaUna',
+NUME = ['_TMP_DEP', '_linieK', 'SARB', 'getSarb', '_parcZi', 'repTipZi', '_normDepou', '_indPatchTabel', '_indIstoricPune', '_indAplicaUna',
         '_tempPentru', '_tempLinii', '_tempCache', '_tempTabel', '_tabelZiBaza', 'tabelZi', '_tabDep',
         '_gpsHM', '_gpsManevre', '_gpsBucle', '_gpsFaraIesire', '_gpsTram', '_gpsTureZi', '_gpsCapN', '_GPS_DEP_SURSA', '_GPS_TITAN_LIN',
         '_gpsTuraProprie', '_gpsTuraDin', '_gpsAlocZi', '_gpsSchimburi']
