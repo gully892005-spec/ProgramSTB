@@ -5230,7 +5230,7 @@ async function _gpsMinut(env) {
           if (!v.cp && Math.hypot(v.cx - x, v.cy - y) < 600) v.cp = o.ts;
           else {
             v.cev[2] = v.cd; ev(_gpsZi(v.ca), k, v.ca.toString(36) + 'C', v.cev);
-            Object.assign(v, { pk: v.c, pt: v.cd, pkm: Math.round((v.km || 0) - Math.hypot(v.cx - x, v.cy - y)), c: '', cp: 0 });
+            Object.assign(v, { pk: v.c, pt: v.cd, pn: v.cev[3], pkm: Math.round((v.km || 0) - Math.hypot(v.cx - x, v.cy - y)), c: '', cp: 0 });
           }
         }
       }
@@ -5267,7 +5267,7 @@ async function _gpsMinut(env) {
       for (let i = GPS_ZILE + 1; i <= GPS_ZILE + 4; i++) W[`gps/zi/${new Date(Date.UTC(a, l - 1, zz - i)).toISOString().slice(0, 10)}`] = null;
     }
     // [17.3] cine se retrage acum: { înmatriculare: [1 sigur / 2 doar se apropie de depou / 3 ieșit de pe linie, depoul, linia, numărul] }
-    { const rg = {}; for (const [k, v] of Object.entries(S.v)) if (v.s === 'L' && v.ts > acumS - 600 && (v.rt || v.ra || v.ro != null)) rg[k] = [v.rt ? 1 : v.ra ? 2 : 3, v.dd || v.dn || '', String((v.hl || [])[0] || ''), v.t || v.tl || v.n || 0];
+    { const rg = {}; for (const [k, v] of Object.entries(S.v)) if (v.s === 'L' && v.ts > acumS - 600 && (v.rt || v.ra || v.ro != null)) rg[k] = [v.rt ? 1 : v.ra ? 2 : 3, v.dd || v.dn || '', String((v.hl || [])[0] || ''), v.t || v.tl || v.n || 0, v.pt || 0, v.pn || ''];   // [19.7] + plecarea de la capăt
       W['gps/retrag'] = Object.keys(rg).length ? { t: Date.now(), v: rg } : null; }
     // [19.7] sensul văzut din mers, pe scurt: { "68_1": "B02831 B15541 …" }
     { const sn = {}; for (const [k, v] of Object.entries(S.v)) if (Array.isArray(v.sn) && v.sn[2] && v.ts > acumS - 600) { const q = v.sn[0] + '_' + v.sn[1]; sn[q] = (sn[q] ? sn[q] + ' ' : '') + k; }
@@ -5860,6 +5860,14 @@ function _gpsSchimburi(t){
 // <<< TURE-GPS
   const COST = 12;   // peste atât, potrivirea ieșirii cu tura e prea slabă ca s-o arătăm
   // db: db.json, ind: indicatorii aprobați ({ id: modificare }), v: gps/zi/<zi>, acum: secunde, nr(pl, h): numărul vagonului
+  // [19.7] capătul e scris altfel în ture decât pe traseu: „Banu Manta” / „Bd. Banu Manta”, „Zețari” / „Zețarilor”, „București Noi” / „Depoul Bucurestii Noi”, „CFR” / „C.F.R.”
+  const capScurt = s => _gpsCapN(s).replace(/^(bd|depoul?|cartier|pasaj) /, '').replace(/ /g, '').replace(/ii/g, 'i');
+  const capAcelasi = (a, b) => { const x = capScurt(a), y = capScurt(b); return !!x && !!y && (x === y || (Math.min(x.length, y.length) >= 5 && (x.startsWith(y) || y.startsWith(x)))); };
+  // [19.7] tura s-a terminat dacă a plecat la `ts` de la capătul `cap` (regula din 17.3, folosită și la fiecare citire GPS, fără să așteptăm recalcularea turelor)
+  function gata(u, ts, cap) {
+    const p = u && u.cs != null && Array.isArray(u.s) && u.s.length ? _gpsHM(u.s[u.s.length - 1][2]) : null; if (p == null || !(ts > 1e9)) return false;
+    const m = _gpsMin(ts); return m >= p - 40 && m <= p + 15 && (!u.cs || capAcelasi(u.cs, cap));
+  }
   function calc(db, ind, v, zi, acum, nr, parc) {
     PARC = parc || {};   // [19.4]
     DB = {}; for (const d of _TMP_DEP) if (db[d]) DB[d] = JSON.parse(JSON.stringify(db[d]));
@@ -5883,12 +5891,13 @@ function _gpsSchimburi(t){
       // [17.3] tura s-a terminat: a plecat de la capătul unde se încheie, între 40 min înainte și 15 min după ora de sfârșit
       // (altă cursă nu mai încape; dacă pleacă de la capăt mult după, încă lucrează și tura e greșită: 3896 pe 22.12)
       const U = S[S.length - 1], c = t.E.filter(e => e[0] === 'C' && e[1] >= I[1]).pop();
-      if (c && c[2] > 1e9 && _gpsMin(c[2]) >= U.pana - 40 && _gpsMin(c[2]) <= U.pana + 15 && (!U.c || _gpsCapN(U.c) === _gpsCapN(c[3]))) out[pl].f = 1;
+      out[pl].cs = U.c || '';   // [19.7] capătul unde se încheie tura
+      if (c && gata(out[pl], c[2], c[3])) out[pl].f = 1;
     }
     GPS.D = {}; GPS._al = {}; GPS._tzm = {};
     return out;
   }
-  return { calc };
+  return { calc, gata, capAcelasi };
 })();
 let _tureMem = { t: 0, r: null }, _tureDb = { t: 0, v: null }, _tureP = null;
 async function _tureDbIa() {   // db.json, ținut 30 de minute; doar depourile de tramvai
@@ -5950,7 +5959,8 @@ async function tureLive(env) {
   }
   const r = _tureMem.r, R = {};   // R: { înmatriculare: [depoul, linia, numărul] }
   const T = r && r.zi === zi && Date.now() - r.la <= 20 * 60e3 ? r.v || {} : {};
-  for (const [pl, [fel, dep, lin, n]] of Object.entries(await _retragIa(env))) if (fel === 1 || (T[pl] && T[pl].f)) R[pl] = [dep, lin, n || 0];
+  // [19.7] turele se refac la 4 minute; aici vedem imediat dacă plecarea de la capăt a fost ultima (405 pe 23.12: R apărea abia după ~5 minute)
+  for (const [pl, [fel, dep, lin, n, pt, pn]] of Object.entries(await _retragIa(env))) if (fel === 1 || (T[pl] && (T[pl].f || TURE_GPS.gata(T[pl], pt, pn)))) R[pl] = [dep, lin, n || 0];
   if (!r || r.zi !== zi || Date.now() - r.la > 20 * 60e3) return { status: 200, corp: { ok: false, zi, v: {}, r: R } };   // mai bine fără ture decât cu unele vechi
   return { status: 200, corp: { ok: true, zi, la: r.la, v: T, r: R } };
 }
@@ -6329,9 +6339,10 @@ async function mersLive(url, env) {
     if (rT === ox.r) tpCursa.delete(k);
     else if ((rT === o.r && dt < 900) || dt < 180) { tpCursa.delete(kx); tabPl.set(kx, o); } }
   // [17.6] tableta tace o vreme (417 pe 22.12, 14:58), iar STB dă tramvaiul pe altă linie: rămâne pe linia turei lui, dacă TPBI a
-  // confirmat-o azi (ls), tura nu s-a terminat și tramvaiul e pe șinele ei
+  // confirmat-o azi (ls) și tramvaiul e pe șinele ei
   for (const [k, u] of Object.entries(turA)) {
-    const x = u && u.ls && !u.f ? moNr.get(k) : null; if (!x || !x.r || !TRAM_RID.has(x.r) || tabPl.has(k)) continue;
+    // [19.7] și după ce i s-a terminat tura, cât e pe șinele ei: 417 pe 23.12 se retrăgea pe linia 1, dar STB îl dădea pe 41 și dispărea
+    const x = u && u.ls ? moNr.get(k) : null; if (!x || !x.r || !TRAM_RID.has(x.r) || tabPl.has(k)) continue;
     const rid = ridLin(u.lin), ox = tpCursa.get(k);
     if (ox && (ox.r === rid || x.ts - (ox.ts || 0) < 120)) continue;   // [18.0] cursa de la TPBI o credem, afară de una rămasă în urmă (411: poziție de acum 5–6 min)
     if (rid && (rid !== x.r || ox) && formA && formA[rid] && _lvDistForma(formA[rid], x.la, x.lo) <= 60) { tpCursa.delete(k); tabPl.set(k, { r: rid, d: null, lab: u.nr, trip: '' }); }
