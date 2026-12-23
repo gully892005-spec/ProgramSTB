@@ -5602,11 +5602,12 @@ function _gpsAlocZi(zi){
     const P = []; for(const ex of x) for(const q of u) if(!m.has(ex.k) && !luate.has(q.tk) && ex.em >= q.st && ex.em - q.st <= 240 && laSch(ex, q)) P.push([ex, q]);
     for(const [ex, q] of P) if(P.filter(p => p[0] === ex || p[1] === q).length === 1){ m.set(ex.k, q.b); cost.set(ex.k, 6); luate.set(q.tk, 6); }
     // [18.3] un singur tramvai cu potrivire slabă și o singură tură rămasă, chiar a lui, fără alt vagon ieșit pe-aproape: e a lui (3885 pe 23.12: ieșit la 05:58, tura 13/10 de la 06:18)
-    const are0 = m.get(x[0].k);
-    if(x.length === 1 && u.length === 1 && (are0 === u[0].b || (!luate.has(u[0].tk) && (!are0 || pen(x[0], { x: are0.x }) >= 5))) && u[0].st - x[0].em >= 0 && u[0].st - x[0].em <= 25 && sfarsit(x[0], u[0]) <= 2
-      && !X.some(e => e !== x[0] && e.dep === x[0].dep && e.l === x[0].l && e.em < 660 && Math.abs(e.em - x[0].em) <= 25)){
+    // [18.5] nu se mai numără vagonul ieșit mult după ora turei (ex. pe la 10, altul din Dudești pe linia 10): din cauza lui 3885 își pierdea tura
+    const y = x.filter(ex => u.some(q => Math.abs(q.st - ex.em) <= (ex.ap ? 200 : 90))), x3 = y.length === 1 ? y : x, are0 = m.get(x3[0].k);
+    if(x3.length === 1 && u.length === 1 && (are0 === u[0].b || (!luate.has(u[0].tk) && (!are0 || pen(x3[0], { x: are0.x }) >= 5))) && u[0].st - x3[0].em >= 0 && u[0].st - x3[0].em <= 25 && sfarsit(x3[0], u[0]) <= 2
+      && !X.some(e => e !== x3[0] && e.dep === x3[0].dep && e.l === x3[0].l && e.em < 660 && Math.abs(e.em - x3[0].em) <= 25)){
       if(are0 && are0 !== u[0].b) luate.delete(are0.x.dep + '|' + are0.x.k + '|' + are0.n);   // avea, slab potrivită, o tură de la alt depou
-      m.set(x[0].k, u[0].b); cost.set(x[0].k, 10); luate.set(u[0].tk, 10); continue; }
+      m.set(x3[0].k, u[0].b); cost.set(x3[0].k, 10); luate.set(u[0].tk, 10); continue; }
     // [17.4] (b) prin eliminare: un singur tramvai văzut târziu (fără oră de ieșire bună) și o singură tură
     if(x.length !== 1 || u.length !== 1 || !x[0].ap || cost.get(x[0].k) <= 12) continue;
     const d = x[0].em - u[0].st; if(d < 0 || d > 180 || sfarsit(x[0], u[0]) > 6) continue;
