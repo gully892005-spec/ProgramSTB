@@ -12910,6 +12910,7 @@ const _GPS_CAPLOC = { suramare: [44.4012, 26.0982], zetarilor: [44.3862, 26.0780
   piatapresei: [44.4759, 26.0717], piataunirii: [44.4266, 26.1002], faur: [44.4266, 26.1792], depoulmilitari: [44.4297, 25.9793], cfrprogresul: [44.3691, 26.0887], romprim: [44.3840, 26.1457], bdbanumanta: [44.4526, 26.0741],
   depoulalexandria: [44.3992, 26.0469], pantelimon: [44.4403, 26.1833], aeroportbaneasa: [44.4951, 26.0807], mezes: [44.4850, 26.0232], depoulbucurestiinoi: [44.4775, 26.0451] };
 const _GPS_FARA_ACCES = { colentina: ['pantelimon'], victoria: ['aeroportbaneasa'] };   // din depoul ăsta nu se iese direct la capătul ăsta (spus de autor)
+const _GPS_ALTA_LINIE = { militari: ['32'] };   // linia nu e a depoului: nici ieșire, nici retragere (32 e doar la Alexandria, spus de autor)
 const _gpsCapKey = c => String(c || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
 const _gpsDrept = (a, b) => a && b ? Math.hypot((a[0] - b[0]) * 111130, (a[1] - b[1]) * 79480) : 0;   // metri în linie dreaptă (0 = nu știm)
 function _gpsAccSePoate(dep, cap, min, km, ret){   // se poate drumul ăsta?
@@ -12950,7 +12951,7 @@ function _gpsAccCalc(){
         // ieșire: primul capăt de după ieșire · [16.93] retragere: ultimul capăt dinaintea intrării în depou (și a plecat de acolo)
         let j = ret ? i - 1 : i + 1; while(j >= 0 && j < E.length && E[j][0] === 'G') j += ret ? -1 : 1;
         const c = E[j]; if(!c || c[0] !== 'C' || (ret && !(c[2] >= c[1]))) continue;
-        const dep = e[2] || t.dep, lc = String(c[4] || ''); if((_GPS_POARTA[dep] || {})[lc]) continue;   // [19.2] capătul de la poartă
+        const dep = e[2] || t.dep, lc = String(c[4] || ''); if((_GPS_POARTA[dep] || {})[lc] || (_GPS_ALTA_LINIE[dep] || []).includes(lc)) continue;   // [19.2] capătul de la poartă
         const de = ret ? c[2] : e[1], pana = ret ? e[1] : c[1], k0 = e[4], k1 = c[7];
         const min = Math.round((pana - de) / 60); if(min < 1 || min > 120) continue;
         const cap = c[3] || 'capăt', m = _gpsMin(de), k = dep + '|' + cap + '|' + lc;
