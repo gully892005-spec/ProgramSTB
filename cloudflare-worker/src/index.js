@@ -4937,6 +4937,24 @@ function _gpsPas(L, rid, v, la, lo, dt) {
   pune(best.i, pr[best.i][1], x, y);
   return Math.min(best.ds, max);
 }
+// [19.7] SENSUL DIN MERS, pentru Mers live (aceeași regulă ca _lvSens din aplicație). v.sn = [linia, sensul, văzut din mers, la, lo]:
+// locul = cel mai înaintat punct pe sensul lui. Se întoarce doar după 120 m pe celălalt sens sau când e pe drumul celuilalt sens.
+// (STB lasă uneori sensul cursei trecute: vagonul 4010 pe 23.12 mergea spre Romprim, dat încă spre Banu Manta.)
+function _gpsSens(L, rid, v, la, lo, dt) {
+  if (!L || L.dirs.length !== 2) { delete v.sn; return; }
+  const x = lo * GPS_GX, y = la * GPS_GY, N = L.dirs.map(D => _gpsProj(D, x, y)), o = v.sn;
+  if (!Array.isArray(o) || o[0] !== rid || dt > 300) { v.sn = [rid, N[0][0] <= N[1][0] ? 0 : 1, 0, la, lo]; return; }
+  const k = o[1] ? 1 : 0, alt = 1 - k, drept = _gpsDist(o[3], o[4], la, lo), pune = (q, g) => { v.sn = [rid, q, g, la, lo]; };
+  if (N[k][0] > 120 && N[alt][0] <= 40) return pune(alt, 1);
+  if (drept < 5) return;
+  const ax = o[4] * GPS_GX, ay = o[3] * GPS_GY;
+  const inainte = q => { const a = _gpsProj(L.dirs[q], ax, ay), ds = N[q][1] - a[1]; return a[0] <= (q === k ? 60 : 150) && N[q][0] <= 60 && Math.abs(ds) <= drept * 2.5 + 200 ? ds : null; };
+  const a = inainte(k), b = inainte(alt);
+  if (!o[2]) { if (drept >= 60) { if (a >= 50 && !(b >= 50)) pune(k, 1); else if (b >= 50 && !(a >= 50)) pune(alt, 1); else pune(k, 0); } return; }
+  if (a > 0) pune(k, 1);
+  else if ((b >= 120 && (a === null || a <= -80)) || (b === null && a !== null && a <= -300 && N[alt][0] <= 60)) pune(alt, 1);
+  else if (a === null && b === null && drept >= 120) pune(k, N[0][0] > 200 && N[1][0] > 200 ? 0 : 1);
+}
 function _gpsDepou(S, la, lo) {
   if (!isFinite(la) || !isFinite(lo)) return '';
   for (const [k, a, b] of GPS_DEP_ANCORE) if (_gpsDist(la, lo, a, b) <= 700) return k;
@@ -5148,6 +5166,7 @@ async function _gpsMinut(env) {
       if (rr) v.r = rr;
       const L = F[rr] || null;
       const gol = v.ts && dt >= 6 * 60;
+      if (L) _gpsSens(L, rr, v, o.la, o.lo, dt);   // [19.7]
       // km
       if (v.ts && (v.s === 'L' || pe) && dt <= 3 * 3600) v.km = (v.km || 0) + _gpsPas(L, rr, v, o.la, o.lo, dt);   // [16.79] doar drumul înainte (nu și „tremuratul” GPS)
       else { v.kd = -1; v.kx = Math.round(x); v.ky = Math.round(y); }
@@ -5250,6 +5269,9 @@ async function _gpsMinut(env) {
     // [17.3] cine se retrage acum: { înmatriculare: [1 sigur / 2 doar se apropie de depou / 3 ieșit de pe linie, depoul, linia, numărul] }
     { const rg = {}; for (const [k, v] of Object.entries(S.v)) if (v.s === 'L' && v.ts > acumS - 600 && (v.rt || v.ra || v.ro != null)) rg[k] = [v.rt ? 1 : v.ra ? 2 : 3, v.dd || v.dn || '', String((v.hl || [])[0] || ''), v.t || v.tl || v.n || 0];
       W['gps/retrag'] = Object.keys(rg).length ? { t: Date.now(), v: rg } : null; }
+    // [19.7] sensul văzut din mers, pe scurt: { "68_1": "B02831 B15541 …" }
+    { const sn = {}; for (const [k, v] of Object.entries(S.v)) if (Array.isArray(v.sn) && v.sn[2] && v.ts > acumS - 600) { const q = v.sn[0] + '_' + v.sn[1]; sn[q] = (sn[q] ? sn[q] + ' ' : '') + k; }
+      W['gps/sens'] = Object.keys(sn).length ? { t: Date.now(), v: sn } : null; }
     S.t = Date.now(); S.start = S.start || S.t;
     W['gps/meta'] = { t: S.t, start: S.start, n: vazute, tram: Object.keys(S.v).length, ms: Date.now() - t0, er: null };
     W['gps/stare'] = S;   // [16.85] starea și evenimentele într-o singură scriere: dacă rularea e oprită la jumătate, nu rămân nepotrivite
@@ -5895,6 +5917,16 @@ async function _retragIa(env) {
   _retMem = { t: Date.now(), v: r && r.v && Date.now() - r.t < 5 * 60e3 ? r.v : {} };
   return _retMem.v;
 }
+// [19.7] sensul din mers al vagoanelor unei linii (înmatriculare → 0 / 1), scris la fiecare citire GPS; ținut 20 s
+let _sensMem = { t: 0, v: {} };
+async function _sensIa(env, rid) {
+  if (Date.now() - _sensMem.t > 20e3) {
+    const r = await getJSON(urlBroadcast(env, 'gps/sens.json')).catch(() => null);
+    _sensMem = { t: Date.now(), v: r && r.v && Date.now() - r.t < 5 * 60e3 ? r.v : {} };
+  }
+  const m = new Map(); for (const d of [0, 1]) for (const k of String(_sensMem.v[rid + '_' + d] || '').split(' ')) if (k) m.set(k, d);
+  return m;
+}
 // [17.6] turele de acum pentru /live?r=, fără să le recalculăm acolo: din memorie sau din ce a scris ultimul server (cel mult 20 min vechi)
 let _tureCit = { t: 0, r: null };
 async function _tureUltime(env) {
@@ -6339,6 +6371,14 @@ async function mersLive(url, env) {
     if (parc) { y.t = parc; y.et = String(parc); }
     if (orar && orar[o.trip]) y.or = orar[o.trip];
     lista.push(y); deja.add(k);
+  }
+  // [19.7] sensul: întâi cel văzut din mers (sm = 1), apoi al cursei de la TPBI, abia la urmă cel dat de STB (rămâne uneori al cursei trecute)
+  if (TRAM_RID.has(rt)) {
+    const sens = await _sensIa(env, rt).catch(() => new Map());
+    for (const y of lista) {
+      const s = sens.get(_plNorm(y.n)), c = /_([01])_\d+$/.exec(y.cu || '');
+      if (s != null) { y.d = s; y.sm = 1; } else if (c) y.d = Number(c[1]);
+    }
   }
   return { status: 200, corp: { ok: true, acum: Math.round(Date.now() / 1000), v: lista } };   // [10.4] fără TPBI, ca înainte de 9.9 (cerut de ea); _liveLinie rămâne doar pentru verificări
 }
