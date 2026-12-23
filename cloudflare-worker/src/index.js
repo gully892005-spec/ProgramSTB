@@ -5612,6 +5612,51 @@ function _gpsAlocZi(zi){
     const d = x[0].em - u[0].st; if(d < 0 || d > 180 || sfarsit(x[0], u[0]) > 6) continue;
     m.set(x[0].k, u[0].b); cost.set(x[0].k, 10); luate.set(u[0].tk, 10);
   }
+  // [18.4] ORDINEA PE LINIE — vagoanele merg unul după altul în ordinea turelor (… 8, 9, 10, 11 …, ca pe un inel). Două ture care pleacă la câteva
+  // minute una de alta nu se pot deosebi după ora ieșirii: 401 și 415 pe 23.12 (10/1 de la 05:00, 21/1 de la 05:04) erau inversate, dar pe linie
+  // 415 era între 9 și 11, iar 401 lângă 19 și 20. Se schimbă între ele doar dacă AMÂNDOUĂ ajung la locul lor, la mai multe ore ale dimineții.
+  {
+    const med = a => a.sort((x, y) => x - y)[a.length >> 1], peL = {};
+    for(const ex of X){ const b = m.get(ex.k); if(b && b.n === 1 && ex.Cm.length > 1) (peL[b.x.lin] = peL[b.x.lin] || []).push(ex); }
+    const nrT = ex => parseInt(m.get(ex.k).x.k, 10) || 0;
+    const sir = t => { let bun = 0; const N = t.length; for(let k = 0; k < N; k++){ const L = []; for(let i = 0; i < N; i++){ const q = t[(k + i) % N]; let j = L.findIndex(z => z >= q); if(j < 0) j = L.length; L[j] = q; } if(L.length > bun) bun = L.length; } return bun; };   // câte ture sunt în ordine pe inel
+    // câte locuri e departe tramvaiul e de locul turei nr q (între tura de dinainte și cea de după, pe inel, fără cele două comparate)
+    const departe = (I, e, alt, q) => {
+      const R = I.filter(z => z !== e && z !== alt), N = R.length, loc = I.filter(z => z !== alt).indexOf(e); let p = -1, u = -1, dp = 1e9, du = 1e9;
+      R.forEach((z, i) => { const w = nrT(z); if(w === q) return; const x = (q - w + 100) % 100, y = (w - q + 100) % 100; if(x < dp){ dp = x; p = i; } if(y < du){ du = y; u = i; } });
+      const cd = (a, b) => { const d = Math.abs(a - b) % N; return Math.min(d, N - d); };
+      return Math.min(cd(loc, p + 1), cd(loc, u));
+    };
+    for(const LX of Object.values(peL)){
+      if(LX.length < 8) continue;
+      const nc = {}, dur = []; for(const ex of LX) ex.Cm.forEach((c, i) => { nc[c[0]] = (nc[c[0]] || 0) + 1; const u = ex.Cm[i + 1]; if(u && u[0] !== c[0] && u[1] > c[2]) dur.push(u[1] - c[2]); });
+      const K = Object.keys(nc).sort((a, b) => nc[b] - nc[a]).slice(0, 2); if(K.length < 2 || dur.length < 5) continue;
+      const jum = med(dur) || 60, ulL = Math.max(...LX.map(ex => ex.ul)), inel = [];
+      for(const ref of [480, 540, 600, 660]) if(ref <= ulL){
+        const P = []; for(const ex of LX){ const c = ex.Cm.filter(c => c[1] <= ref).pop(); if(!c || !K.includes(c[0]) || ref - c[2] > jum * 1.4 || ex.ul < ref - 15) continue; P.push([(c[0] === K[0] ? 0 : 1) + Math.min(0.99, Math.max(0, ref - c[2]) / (jum * 1.4)), ex]); }
+        if(P.length >= 8) inel.push(P.sort((a, b) => b[0] - a[0]).map(q => q[1]));   // cel mai din față întâi
+      }
+      const bune = inel.filter(I => sir(I.map(nrT)) >= I.length * 0.75);   // doar unde ordinea se vede clar
+      if(!bune.length || bune.length * 2 <= inel.length) continue;
+      for(let pas = 0; pas < 4; pas++){
+        let best = null;
+        for(let i = 0; i < LX.length; i++) for(let j = i + 1; j < LX.length; j++){
+          const a = LX[i], b = LX[j], A1 = m.get(a.k), B1 = m.get(b.k), sa = _gpsHM(A1.x.s1.i), sb = _gpsHM(B1.x.s1.i);
+          if(a.dep !== b.dep || a.dep === '_' || Math.abs(sa - sb) > 15 || Math.abs(nrT(a) - nrT(b)) < 3 || pen(a, { x: B1.x }) >= 5 || pen(b, { x: A1.x }) >= 5) continue;
+          if(sfarsit(a, { x: B1.x, n: 1, b: B1 }) >= 8 || sfarsit(b, { x: A1.x, n: 1, b: A1 }) >= 8) continue;
+          let da = 0, n = 0, sum = 0;
+          for(const I of bune){ if(!I.includes(a) || !I.includes(b)) continue; n++;
+            const na = nrT(a), nb = nrT(b), v1 = departe(I, a, b, na), v2 = departe(I, b, a, nb), n1 = departe(I, a, b, nb), n2 = departe(I, b, a, na);
+            sum += v1 + v2 - n1 - n2; if(v1 >= 3 && v2 >= 3 && n1 <= 1 && n2 <= 1) da++; }
+          if(n && da * 2 > n && (!best || sum / n > best.s)) best = { a, b, A1, B1, s: sum / n };
+        }
+        if(!best) break;
+        const ca = cost.get(best.a.k), cb = cost.get(best.b.k);
+        m.set(best.a.k, best.B1); m.set(best.b.k, best.A1); cost.set(best.a.k, ca); cost.set(best.b.k, cb);
+        luate.set(best.B1.x.dep + '|' + best.B1.x.k + '|1', ca); luate.set(best.A1.x.dep + '|' + best.A1.x.k + '|1', cb);
+      }
+    }
+  }
   // [17.7] vagonul ieșit după-amiaza a primit altă tură (sau niciuna), deși tura lui de dimineață a rămas nedată și pornește cam atunci:
   // și-o ia înapoi (22.12: 3865 pe 18/5 a ieșit înaintea lui 411 pe 16/5; în ordinea ieșirilor, 411 primea 5/5, iar 16/5 rămânea liberă)
   const dimT = new Map(); for(const ex of X){ const b = m.get(ex.k); if(b && b.n === 1) dimT.set(ex.k.split('|')[0], b.x.dep + '|' + b.x.k); }
