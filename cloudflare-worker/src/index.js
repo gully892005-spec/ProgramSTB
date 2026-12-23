@@ -5602,11 +5602,12 @@ function _gpsAlocZi(zi){
     const P = []; for(const ex of x) for(const q of u) if(!m.has(ex.k) && !luate.has(q.tk) && ex.em >= q.st && ex.em - q.st <= 240 && laSch(ex, q)) P.push([ex, q]);
     for(const [ex, q] of P) if(P.filter(p => p[0] === ex || p[1] === q).length === 1){ m.set(ex.k, q.b); cost.set(ex.k, 6); luate.set(q.tk, 6); }
     // [18.3] un singur tramvai cu potrivire slabă și o singură tură rămasă, chiar a lui, fără alt vagon ieșit pe-aproape: e a lui (3885 pe 23.12: ieșit la 05:58, tura 13/10 de la 06:18)
-    const are0 = m.get(x[0].k);
-    if(x.length === 1 && u.length === 1 && (are0 === u[0].b || (!luate.has(u[0].tk) && (!are0 || pen(x[0], { x: are0.x }) >= 5))) && u[0].st - x[0].em >= 0 && u[0].st - x[0].em <= 25 && sfarsit(x[0], u[0]) <= 2
-      && !X.some(e => e !== x[0] && e.dep === x[0].dep && e.l === x[0].l && e.em < 660 && Math.abs(e.em - x[0].em) <= 25)){
+    // [18.5] nu se mai numără vagonul ieșit mult după ora turei (ex. pe la 10, altul din Dudești pe linia 10): din cauza lui 3885 își pierdea tura
+    const y = x.filter(ex => u.some(q => Math.abs(q.st - ex.em) <= (ex.ap ? 200 : 90))), x3 = y.length === 1 ? y : x, are0 = m.get(x3[0].k);
+    if(x3.length === 1 && u.length === 1 && (are0 === u[0].b || (!luate.has(u[0].tk) && (!are0 || pen(x3[0], { x: are0.x }) >= 5))) && u[0].st - x3[0].em >= 0 && u[0].st - x3[0].em <= 25 && sfarsit(x3[0], u[0]) <= 2
+      && !X.some(e => e !== x3[0] && e.dep === x3[0].dep && e.l === x3[0].l && e.em < 660 && Math.abs(e.em - x3[0].em) <= 25)){
       if(are0 && are0 !== u[0].b) luate.delete(are0.x.dep + '|' + are0.x.k + '|' + are0.n);   // avea, slab potrivită, o tură de la alt depou
-      m.set(x[0].k, u[0].b); cost.set(x[0].k, 10); luate.set(u[0].tk, 10); continue; }
+      m.set(x3[0].k, u[0].b); cost.set(x3[0].k, 10); luate.set(u[0].tk, 10); continue; }
     // [17.4] (b) prin eliminare: un singur tramvai văzut târziu (fără oră de ieșire bună) și o singură tură
     if(x.length !== 1 || u.length !== 1 || !x[0].ap || cost.get(x[0].k) <= 12) continue;
     const d = x[0].em - u[0].st; if(d < 0 || d > 180 || sfarsit(x[0], u[0]) > 6) continue;
@@ -5655,6 +5656,56 @@ function _gpsAlocZi(zi){
         m.set(best.a.k, best.B1); m.set(best.b.k, best.A1); cost.set(best.a.k, ca); cost.set(best.b.k, cb);
         luate.set(best.B1.x.dep + '|' + best.B1.x.k + '|1', ca); luate.set(best.A1.x.dep + '|' + best.A1.x.k + '|1', cb);
       }
+    }
+  }
+  // [18.5] FĂRĂ TURĂ, DAR LA RÂND — turele merg la rând (1 2 3 4 5 …). Vagonul prins târziu de GPS (ieșit pe la 4 dimineața, fără semnal) n-are oră
+  // de ieșire bună, dar pe linie e între doi vecini cu tura știută: dacă între ei lipsesc exact atâtea ture câte vagoane fără tură sunt, e tura lui.
+  // Vagonul cu ora ieșirii sigură, dar departe de ora turei, a ieșit târziu din depou și nu mai intră la rând: nu se ghicește nimic.
+  {
+    const bun = ex => { const b = m.get(ex.k); return b && b.n === 1 && cost.get(ex.k) <= 12 ? parseInt(b.x.k, 10) || 0 : 0; }, peL = {};
+    for(const ex of X) if(ex.em < 660 && ex.Cm.length > 1){ const b = m.get(ex.k), l = b && cost.get(ex.k) <= 12 ? (b.n === 1 ? b.x.lin : '') : ex.l; if(l) (peL[l] = peL[l] || []).push(ex); }
+    for(const [lin, LX] of Object.entries(peL)){
+      const TL = U.filter(u => u.n === 1 && u.x.lin === lin); if(LX.length < 8 || !LX.some(ex => ex.ap)) continue;
+      const nc = {}, dur = []; for(const ex of LX) ex.Cm.forEach((c, i) => { nc[c[0]] = (nc[c[0]] || 0) + 1; const u = ex.Cm[i + 1]; if(u && u[0] !== c[0] && u[1] > c[2]) dur.push(u[1] - c[2]); });
+      const K = Object.keys(nc).sort((a, b) => nc[b] - nc[a]).slice(0, 2); if(K.length < 2 || dur.length < 5) continue;
+      dur.sort((a, b) => a - b); const jum = dur[dur.length >> 1] || 60, ulL = Math.max(...LX.map(ex => ex.ul)), vot = new Map(), inele = [], vechi = [], mx = Math.max(0, ...TL.map(u => parseInt(u.x.k, 10) || 0)), dist = (a, b) => ((b - a) % mx + mx) % mx;
+      for(const ref of [450, 480, 510, 540, 570, 600, 630, 660]) if(ref <= ulL){
+        const P = []; for(const ex of LX){ const c = ex.Cm.filter(c => c[1] <= ref).pop(); if(!c || !K.includes(c[0]) || ref - c[2] > jum * 1.4 || ex.ul < ref - 15) continue; P.push([(c[0] === K[0] ? 0 : 1) + Math.min(0.99, Math.max(0, ref - c[2]) / (jum * 1.4)), ex]); }
+        if(P.length >= 8) inele.push(P.sort((a, b) => b[0] - a[0]).map(q => q[1]));
+      }
+      if(inele.length < 2) continue;
+      // tura dată după o oră de ieșire aproximativă, dar care pe linie nu e deloc la rândul ei (vecinii cu ora sigură au alte numere), nu e a lui
+      for(const ex of LX){
+        const q = ex.ap && bun(ex); if(!q) continue; let da = 0, n = 0;
+        for(const I of inele){ const N = I.length, i = I.indexOf(ex); if(i < 0) continue; let a = 0, b = 0, pa = 0, pb = 0;
+          for(let z = 1; z < N && !a; z++){ const e = I[(i - z + N) % N]; if(!e.ap && bun(e)){ a = bun(e); pa = z; } }
+          for(let z = 1; z < N && !b; z++){ const e = I[(i + z) % N]; if(!e.ap && bun(e)){ b = bun(e); pb = z; } }
+          if(!a || !b || a === b || dist(a, b) > 8 || pa > 3 || pb > 3) continue; n++;
+          if(dist(a, q) >= dist(a, b) && Math.min(dist(q, a), dist(b, q)) >= 3) da++; }
+        if(n >= 2 && da >= n * 0.75){ const b = m.get(ex.k), tk = b.x.dep + '|' + b.x.k + '|' + b.n; vechi.push([ex, b, tk, cost.get(ex.k), luate.get(tk)]); luate.delete(tk); m.delete(ex.k); cost.delete(ex.k); }
+      }
+      const lib = TL.filter(u => !(luate.get(u.tk) <= 12)), nI = inele.length;
+      for(const I of inele){ const N = I.length;
+        for(let i = 0; i < N; i++){
+          const a = bun(I[i]), a0 = bun(I[(i - 1 + N) % N]); if(!a || !a0 || bun(I[(i + 1) % N])) continue;
+          const G = []; let j = i + 1; while(j < i + N && !bun(I[j % N])) G.push(I[j++ % N]);
+          const b = bun(I[j % N]), b1 = bun(I[(j + 1) % N]); if(!b || !b1 || G.length > 3) continue;
+          if(dist(a0, a) > 5 || dist(b, b1) > 5 || !dist(a0, a) || !dist(b, b1) || dist(a, b) > G.length + 3) continue;   // vecinii înșiși trebuie să fie la rând
+          const L = lib.filter(u => { const q = parseInt(u.x.k, 10), d = dist(a, q); return d > 0 && d < dist(a, b); }).sort((x, y) => dist(a, parseInt(x.x.k, 10)) - dist(a, parseInt(y.x.k, 10)));
+          if(L.length !== G.length) continue;
+          G.forEach((ex, z) => { const w = vot.get(ex) || new Map(); w.set(L[z], (w.get(L[z]) || 0) + 1); vot.set(ex, w); });
+        }
+      }
+      const P = [];
+      for(const [ex, w] of vot){ const [u, n] = [...w].sort((a, b) => b[1] - a[1])[0], tot = [...w.values()].reduce((a, b) => a + b, 0); if(n < 2 || n < tot * 0.75 || n * 2 < nI) continue; P.push([n, ex, u]); }
+      for(const [n, ex, u] of P.sort((a, b) => b[0] - a[0])){
+        if(luate.get(u.tk) <= 12 || P.some(p => p[2] === u && p[1] !== ex && p[0] === n) || (ex.dep !== '_' && !_gpsTuraProprie(ex.dep, u.x.dep, lin))) continue;
+        const d = ex.em - u.st; if(!ex.ap || d < -40 || d > 200 || sfarsit(ex, u) >= 8) continue;
+        const are = m.get(ex.k); if(are) luate.delete(are.x.dep + '|' + are.x.k + '|' + are.n);
+        const z = X.find(q => q !== ex && m.get(q.k) === u.b); if(z){ m.delete(z.k); cost.delete(z.k); }
+        m.set(ex.k, u.b); cost.set(ex.k, 11); luate.set(u.tk, 11);
+      }
+      for(const [ex, b, tk, c, l] of vechi) if(!m.has(ex.k) && !luate.has(tk)){ m.set(ex.k, b); cost.set(ex.k, c); luate.set(tk, l); }   // rândul n-a arătat clar altă tură: rămâne cea veche
     }
   }
   // [17.7] vagonul ieșit după-amiaza a primit altă tură (sau niciuna), deși tura lui de dimineață a rămas nedată și pornește cam atunci:
