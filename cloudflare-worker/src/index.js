@@ -834,6 +834,7 @@ async function trimiteDeschide(env, toti, numere, now, vapid) {
                                  : `Pe foaia nouă mâine nu mai ai tură (${cod}), dar telefonul o are încă pe cea veche. Deschide aplicația o dată.` };
     }
   }
+  const parcZ = Object.keys(tot.ind || {}).length ? ((await _parcCiteste(env)) || {}).z || {} : {};   // [19.4]
   for (const [id, m] of Object.entries(tot.ind || {})) {
     if (!m || !m.la || !m.t || acum - Math.max(m.la, Date.parse((m.din || '') + 'T00:00:00Z') || 0) > 30 * 864e5 || (m.pana && m.pana < now.data)) { sterse[`ind/${id}`] = null; continue; }
     if (acum - m.la < 20 * 60000 || !inOre) continue;
@@ -847,7 +848,7 @@ async function trimiteDeschide(env, toti, numere, now, vapid) {
         const zi = !t && Array.isArray(u.zile) ? u.zile.find(x => x && x.data === iso && x.lucrata) : null;   // zi cu tură, dar fără ore până acum
         const p = _daTuraDinText(t ? t.text : (zi && zi.txt)); if (!p) continue;
         const zs = new Date(iso + 'T12:00:00Z').getUTCDay(), sarb = !!sarbatoareaZilei(iso);
-        const tab = bus ? (sarb || zs === 0 ? 'd' : (zs === 6 ? 's' : 'l')) : (sarb || zs === 0 || zs === 6 ? 'we' : 'zl');
+        const tab = bus ? (sarb || zs === 0 ? 'd' : (zs === 6 ? 's' : parcZ[iso] || 'l')) : (sarb || zs === 0 || zs === 6 || parcZ[iso] ? 'we' : 'zl');
         const ore = m.t[tab] && m.t[tab][`${p.tur}_${p.linie}`];
         if (!ore || (t ? ore.includes(t.start) : ore.every(o => o === 'X'))) continue;
         cui[nr] = { scrie: { [`ind/${id}/gata/${nr}`]: acum }, title: '⏱ S-au schimbat orele turei tale',
@@ -3695,9 +3696,34 @@ async function _indAnuntaColegii(env, p) {
     await fetch(urlBroadcast(env, 'anunturi.json'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(doc) });
   } catch (e) {}
 }
+// [19.4] PARC DE SĂRBĂTOARE — zile lucrătoare cu program de sâmbătă ('s') sau duminică ('d'), puse de admin.
+// { de, pana, z: { 'AAAA-LL-ZZ': 's' | 'd' }, la }. undefined = nu s-a putut citi, null = nu e pus.
+async function _parcCiteste(env) {
+  try { return (await getJSON(urlBroadcast(env, 'parcSarbatoare.json'))) || null; } catch (e) { return undefined; }
+}
+async function parcPune(env, cerere) {
+  const bad = eroare => ({ status: 400, corp: { ok: false, eroare } }), D = /^\d{4}-\d{2}-\d{2}$/;
+  const vechi = await _parcCiteste(env); if (vechi === undefined) return { status: 503, corp: { ok: false, eroare: 'Firebase indisponibil' } };
+  const azi = acumRo().data, z = {}, de = String(cerere.de || ''), pana = String(cerere.pana || '');
+  if (!cerere.scoate) {
+    if (!D.test(de) || !D.test(pana) || pana < de) return bad('Perioada nu e bună.');
+    if ((Date.parse(pana) - Date.parse(de)) / 864e5 >= 40) return bad('Perioada e prea lungă: cel mult 40 de zile.');
+    for (const [iso, t] of Object.entries(cerere.z || {})) {
+      if (!D.test(iso) || iso < de || iso > pana || (t !== 's' && t !== 'd')) return bad('O zi nu e bună: ' + String(iso).slice(0, 12));
+      const zs = new Date(iso + 'T12:00:00Z').getUTCDay(); if (zs !== 0 && zs !== 6 && !sarbatoareaZilei(iso)) z[iso] = t;
+    }
+    if (!Object.keys(z).length) return bad('Nicio zi nu e pusă pe sâmbătă sau duminică.');
+  }
+  // zilele trecute rămân, ca orele deja lucrate să nu se schimbe
+  for (const [iso, t] of Object.entries((vechi && vechi.z) || {})) if (iso < azi && (cerere.scoate || iso < de || iso > pana)) z[iso] = t;
+  const doc = Object.keys(z).length || !cerere.scoate ? { de: cerere.scoate ? '' : de, pana: cerere.scoate ? '' : pana, z, la: Date.now() } : null;
+  try { await _fbPut(env, 'parcSarbatoare', doc); } catch (e) { return { status: 502, corp: { ok: false, eroare: String(e.message || e).slice(0, 160) } }; }
+  _tureMem = { t: 0, r: null };   // turele din Mers live se refac cu tabelul bun
+  return { status: 200, corp: { ok: true, parc: doc } };
+}
 // GET /indicatori — public: doar modificările aprobate, cât să le pună aplicația peste db.json.
 async function indicatoriPublic(env) {
-  const toate = await _indCiteste(env);
+  const [toate, parc] = await Promise.all([_indCiteste(env), _parcCiteste(env)]);   // [19.4]
   if (toate === null) return { status: 503, corp: { ok: false, eroare: 'Firebase indisponibil' } };
   const aprobate = {};
   for (const [id, p] of Object.entries(toate)) {
@@ -3705,7 +3731,7 @@ async function indicatoriPublic(env) {
     const { de, motiv, ...rest } = p;
     aprobate[id] = rest;
   }
-  return { status: 200, corp: { ok: true, aprobate, t: Date.now() } };
+  return { status: 200, corp: { ok: true, aprobate, ...(parc === undefined ? {} : { parc }), t: Date.now() } };
 }
 async function indicatoriActiune(env, cerere, cine) {
   // cine = { admin:true } sau { rep:{id,nr,nume,depouri,drepturi} }
@@ -5278,7 +5304,7 @@ async function _gpsZiCiteste(env, zi) {
 // (rezultatul stă în gps/ture), ca ziua întreagă să nu se citească din Firebase la fiecare telefon.
 // ══════════════════════════════════════════════════════════════
 const TURE_GPS = (() => {
-  const GPS = { D: {}, zi: '' }; let DB = {};
+  const GPS = { D: {}, zi: '' }; let DB = {}, PARC = {};   // [19.4] + parcul de sărbătoare
   const _dbDepou = dep => DB[dep] || null;
   const _gpsNr = () => '';   // numărul vagonului se pune la sfârșit
   // minutul zilei de lucru (03:00 → 27:00), ca în aplicație, dar cu diferența față de UTC ținută minte pe oră (altfel e lent)
@@ -5293,10 +5319,11 @@ const _TMP_DEP = ['dudesti','giurgiu','victoria','titan','alexandria','colentina
 const _linieK = (k, v) => String((v && v.linie) || String(k).split('/')[1]);
 const SARB={"2026-1-1":"Anul Nou","2026-1-2":"Anul Nou","2026-1-6":"Boboteaza","2026-1-7":"Sf. Ioan Botezătorul","2026-1-24":"Unirea Principatelor","2026-4-10":"Vinerea Mare","2026-4-12":"Paște","2026-4-13":"Paște","2026-5-1":"Ziua Muncii","2026-5-31":"Rusalii","2026-6-1":"Ziua Copilului · Rusalii","2026-8-15":"Sf. Maria","2026-11-30":"Sf. Andrei","2026-12-1":"Ziua Națională","2026-12-25":"Crăciun","2026-12-26":"Crăciun","2027-1-1":"Anul Nou","2027-1-2":"Anul Nou","2027-1-6":"Boboteaza","2027-1-7":"Sf. Ioan Botezătorul","2027-1-24":"Unirea Principatelor","2027-4-30":"Vinerea Mare","2027-5-1":"Ziua Muncii","2027-5-2":"Paște","2027-5-3":"Paște","2027-6-1":"Ziua Copilului","2027-6-20":"Rusalii","2027-6-21":"Rusalii","2027-8-15":"Sf. Maria","2027-11-30":"Sf. Andrei","2027-12-1":"Ziua Națională","2027-12-25":"Crăciun","2027-12-26":"Crăciun","2028-1-1":"Anul Nou","2028-1-2":"Anul Nou","2028-1-6":"Boboteaza","2028-1-7":"Sf. Ioan Botezătorul","2028-1-24":"Unirea Principatelor","2028-4-14":"Vinerea Mare","2028-4-16":"Paște","2028-4-17":"Paște","2028-5-1":"Ziua Muncii","2028-6-1":"Ziua Copilului","2028-6-4":"Rusalii","2028-6-5":"Rusalii","2028-8-15":"Sf. Maria","2028-11-30":"Sf. Andrei","2028-12-1":"Ziua Națională","2028-12-25":"Crăciun","2028-12-26":"Crăciun","2029-1-1":"Anul Nou","2029-1-2":"Anul Nou","2029-1-6":"Boboteaza","2029-1-7":"Sf. Ioan Botezătorul","2029-1-24":"Unirea Principatelor","2029-4-6":"Vinerea Mare","2029-4-8":"Paște","2029-4-9":"Paște","2029-5-1":"Ziua Muncii","2029-5-27":"Rusalii","2029-5-28":"Rusalii","2029-6-1":"Ziua Copilului","2029-8-15":"Sf. Maria","2029-11-30":"Sf. Andrei","2029-12-1":"Ziua Națională","2029-12-25":"Crăciun","2029-12-26":"Crăciun","2030-1-1":"Anul Nou","2030-1-2":"Anul Nou","2030-1-6":"Boboteaza","2030-1-7":"Sf. Ioan Botezătorul","2030-1-24":"Unirea Principatelor","2030-4-26":"Vinerea Mare","2030-4-28":"Paște","2030-4-29":"Paște","2030-5-1":"Ziua Muncii","2030-6-1":"Ziua Copilului","2030-6-16":"Rusalii","2030-6-17":"Rusalii","2030-8-15":"Sf. Maria","2030-11-30":"Sf. Andrei","2030-12-1":"Ziua Națională","2030-12-25":"Crăciun","2030-12-26":"Crăciun","2031-1-1":"Anul Nou","2031-1-2":"Anul Nou","2031-1-6":"Boboteaza","2031-1-7":"Sf. Ioan Botezătorul","2031-1-24":"Unirea Principatelor","2031-4-11":"Vinerea Mare","2031-4-13":"Paște","2031-4-14":"Paște","2031-5-1":"Ziua Muncii","2031-6-1":"Ziua Copilului · Rusalii","2031-6-2":"Rusalii","2031-8-15":"Sf. Maria","2031-11-30":"Sf. Andrei","2031-12-1":"Ziua Națională","2031-12-25":"Crăciun","2031-12-26":"Crăciun","2032-1-1":"Anul Nou","2032-1-2":"Anul Nou","2032-1-6":"Boboteaza","2032-1-7":"Sf. Ioan Botezătorul","2032-1-24":"Unirea Principatelor","2032-4-30":"Vinerea Mare","2032-5-1":"Ziua Muncii","2032-5-2":"Paște","2032-5-3":"Paște","2032-6-1":"Ziua Copilului","2032-6-20":"Rusalii","2032-6-21":"Rusalii","2032-8-15":"Sf. Maria","2032-11-30":"Sf. Andrei","2032-12-1":"Ziua Națională","2032-12-25":"Crăciun","2032-12-26":"Crăciun","2033-1-1":"Anul Nou","2033-1-2":"Anul Nou","2033-1-6":"Boboteaza","2033-1-7":"Sf. Ioan Botezătorul","2033-1-24":"Unirea Principatelor","2033-4-22":"Vinerea Mare","2033-4-24":"Paște","2033-4-25":"Paște","2033-5-1":"Ziua Muncii","2033-6-1":"Ziua Copilului","2033-6-12":"Rusalii","2033-6-13":"Rusalii","2033-8-15":"Sf. Maria","2033-11-30":"Sf. Andrei","2033-12-1":"Ziua Națională","2033-12-25":"Crăciun","2033-12-26":"Crăciun","2034-1-1":"Anul Nou","2034-1-2":"Anul Nou","2034-1-6":"Boboteaza","2034-1-7":"Sf. Ioan Botezătorul","2034-1-24":"Unirea Principatelor","2034-4-7":"Vinerea Mare","2034-4-9":"Paște","2034-4-10":"Paște","2034-5-1":"Ziua Muncii","2034-5-28":"Rusalii","2034-5-29":"Rusalii","2034-6-1":"Ziua Copilului","2034-8-15":"Sf. Maria","2034-11-30":"Sf. Andrei","2034-12-1":"Ziua Națională","2034-12-25":"Crăciun","2034-12-26":"Crăciun","2035-1-1":"Anul Nou","2035-1-2":"Anul Nou","2035-1-6":"Boboteaza","2035-1-7":"Sf. Ioan Botezătorul","2035-1-24":"Unirea Principatelor","2035-4-27":"Vinerea Mare","2035-4-29":"Paște","2035-4-30":"Paște","2035-5-1":"Ziua Muncii","2035-6-1":"Ziua Copilului","2035-6-17":"Rusalii","2035-6-18":"Rusalii","2035-8-15":"Sf. Maria","2035-11-30":"Sf. Andrei","2035-12-1":"Ziua Națională","2035-12-25":"Crăciun","2035-12-26":"Crăciun","2036-1-1":"Anul Nou","2036-1-2":"Anul Nou","2036-1-6":"Boboteaza","2036-1-7":"Sf. Ioan Botezătorul","2036-1-24":"Unirea Principatelor","2036-4-18":"Vinerea Mare","2036-4-20":"Paște","2036-4-21":"Paște","2036-5-1":"Ziua Muncii","2036-6-1":"Ziua Copilului","2036-6-8":"Rusalii","2036-6-9":"Rusalii","2036-8-15":"Sf. Maria","2036-11-30":"Sf. Andrei","2036-12-1":"Ziua Națională","2036-12-25":"Crăciun","2036-12-26":"Crăciun"};
 function getSarb(a,l,z){return SARB[`${a}-${l}-${z}`]||null;}
+function _parcZi(a, l, z){ return PARC[`${a}-${String(l).padStart(2,'0')}-${String(z).padStart(2,'0')}`] || ''; }
 function repTipZi(a, l, z){
   if(getSarb(a, l, z)) return 'd';
   const d = new Date(a, l-1, z).getDay();
-  return d === 0 ? 'd' : (d === 6 ? 's' : 'l');
+  return d === 0 ? 'd' : (d === 6 ? 's' : (_parcZi(a, l, z) || 'l'));   // [19.4] + parcul de sărbătoare
 }
 function _normDepou(x){
   if(!x || typeof x !== 'object') return null;
@@ -5811,7 +5838,8 @@ function _gpsSchimburi(t){
 // <<< TURE-GPS
   const COST = 12;   // peste atât, potrivirea ieșirii cu tura e prea slabă ca s-o arătăm
   // db: db.json, ind: indicatorii aprobați ({ id: modificare }), v: gps/zi/<zi>, acum: secunde, nr(pl, h): numărul vagonului
-  function calc(db, ind, v, zi, acum, nr) {
+  function calc(db, ind, v, zi, acum, nr, parc) {
+    PARC = parc || {};   // [19.4]
     DB = {}; for (const d of _TMP_DEP) if (db[d]) DB[d] = JSON.parse(JSON.stringify(db[d]));
     const incl = new Set(Array.isArray(db._indInclus) ? db._indInclus : []);
     Object.values(ind || {}).filter(p => p && p.id && p.tip === 'tram' && !incl.has(p.id))
@@ -5853,9 +5881,9 @@ async function _tureDbIa() {   // db.json, ținut 30 de minute; doar depourile d
 }
 async function _tureRefa(env, zi) {
   const [db, ind, v, fl] = await Promise.all([_tureDbIa(), indicatoriPublic(env), getJSON(urlBroadcast(env, `gps/zi/${zi}.json`)), _gpsFlota()]);
-  if (ind.status !== 200) throw new Error('indicatori ' + ind.status);   // fără ei am potrivi cu ore vechi
+  if (ind.status !== 200 || !('parc' in ind.corp)) throw new Error('indicatori ' + ind.status);   // fără ei am potrivi cu ore vechi
   const la = Date.now();
-  const r = { zi, la, v: TURE_GPS.calc(db, ind.corp.aprobate, _gpsFaraTrol(v, _gpsFl.tb), zi, la / 1000, (pl, h) => fl.get(pl) || h.tl || h.t || '') };
+  const r = { zi, la, v: TURE_GPS.calc(db, ind.corp.aprobate, _gpsFaraTrol(v, _gpsFl.tb), zi, la / 1000, (pl, h) => fl.get(pl) || h.tl || h.t || '', (ind.corp.parc || {}).z) };
   await _fbPut(env, 'gps/ture', r).catch(() => {});
   return r;
 }
@@ -7008,6 +7036,7 @@ function _adm2Detaliu(c) {
     case 'legitNume': return _txt(c.nume, 60);   // [16.62]
     case 'indicatoriPropune': case 'indicatoriAproba': case 'indicatoriRespinge': case 'indicatoriAnuleaza':
       return String(c.dep || c.depou || c.bazaNume || '');
+    case 'parcPune': return c.scoate ? '(scos)' : `${String(c.de || '').slice(0, 10)} – ${String(c.pana || '').slice(0, 10)}`;   // [19.4]
   }
   return '';
 }
@@ -7503,6 +7532,7 @@ async function admin(request, env) {
     case 'indicatoriRespinge': case 'indicatoriAnuleaza': case 'indicatoriAscunde':
     case 'indicatoriSfarsit': case 'indicatoriDefinitiv':
       return await indicatoriActiune(env, cerere, { admin: true });
+    case 'parcPune': return await parcPune(env, cerere);   // [19.4]
     // [v11.34] Cod nou pentru același responsabil (a pierdut codul, telefon nou).
     // Codul vechi nu mai merge; drepturile, depourile și istoricul rămân.
     // ── [1.0] Foile urcate pe luni (și numerele de pe foaie, pentru acoperire) ──

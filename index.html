@@ -1387,6 +1387,28 @@ body.dark{
 .cal-cell:active{transform:scale(0.9);}
 .cal-cell.cc-empty{cursor:default;background:transparent;border:none;}
 .cal-cell.cc-today{border-color:var(--accent)!important;box-shadow:0 0 0 1px var(--accent),0 4px 16px rgba(34,211,165,0.2)!important;}
+/* [19.4] parc de sărbătoare */
+.prc{background:#0b0f1a;border:1px solid rgba(251,191,36,0.45);border-radius:14px;padding:4px 14px 12px;margin-bottom:12px;color:#e2e8f0;}
+.prc-cap{width:100%;min-height:44px;display:flex;justify-content:space-between;align-items:center;background:none;border:none;color:#fbbf24;font-size:0.86rem;font-weight:900;padding:0;cursor:pointer;margin-bottom:-6px;}
+.prc-cap small{color:#4ade80;font-size:0.64rem;font-weight:800;}
+.prc-s{font-size:0.66rem;color:#94a3b8;line-height:1.5;margin:6px 0 10px;}
+.prc label{flex:1;min-width:0;border:1px solid #334155;border-radius:10px;padding:7px 9px;font-size:0.56rem;color:#94a3b8;font-weight:800;text-transform:uppercase;}
+.prc label input{display:block;width:100%;box-sizing:border-box;margin-top:2px;background:none;border:none;color:#e2e8f0;font-size:0.8rem;font-weight:800;padding:0;color-scheme:dark;font-family:inherit;}
+.prc-r{display:flex;align-items:center;gap:8px;border-top:1px solid #1e2d47;padding:6px 0;font-size:0.74rem;}
+.prc-r>b{width:78px;flex-shrink:0;white-space:nowrap;}
+.prc-b{flex:1;display:flex;gap:4px;min-width:0;}
+.prc-b button{flex:1;min-width:0;min-height:36px;border:1px solid #334155;border-radius:8px;background:none;color:#94a3b8;font-size:0.64rem;font-weight:800;padding:0 2px;cursor:pointer;}
+.prc-b button.on{background:#fbbf24;border-color:#fbbf24;color:#1a1200;}
+.prc-b button.on-l{background:#334155;border-color:#475569;color:#fff;}
+.prc-pune{width:100%;min-height:46px;margin-top:10px;border:none;border-radius:12px;background:#22d3a5;color:#04211a;font-size:0.82rem;font-weight:900;cursor:pointer;}
+.prc-pune:disabled{opacity:0.5;}
+.prc-scoate{display:block;margin:4px auto 0;min-height:40px;background:none;border:none;color:#f87171;font-size:0.68rem;font-weight:800;cursor:pointer;}
+html body[class] .cal-cell.cal-cell.cc-parc:not(.cc-today),html body .cal-cell.cal-cell.cc-parc:not(.cc-today){border-color:#fbbf24!important;}
+.cc-parc-t{font-size:0.62rem;font-weight:800;line-height:1.2;color:#b45309;white-space:nowrap;margin-top:auto;}
+body.dark .cc-parc-t{color:#fbbf24;}
+.parc-banda{background:#fef3c7;border:1px solid #f59e0b;color:#78350f;border-radius:10px;padding:8px 10px;font-size:0.76rem;font-weight:700;line-height:1.45;}
+body.dark .parc-banda{background:rgba(251,191,36,0.1);border-color:rgba(251,191,36,0.45);color:#fde68a;}
+.parc-banda.parc-plin,body.dark .parc-banda.parc-plin{background:#fbbf24;border-color:#fbbf24;color:#1a1200;margin-bottom:8px;}
 .cal-cell .cc-num{font-family:var(--font-display);font-size:1.45rem;font-weight:400;letter-spacing:0.02em;line-height:1;margin-bottom:3px;}
 .cal-cell .cc-tur{font-size:0.92rem;text-align:center;line-height:1.3;font-weight:800;color:inherit;letter-spacing:0.01em;font-family:var(--font-body);}
 .cal-cell .cc-dot{width:5px;height:5px;border-radius:50%;margin-top:2px;}
@@ -3560,6 +3582,7 @@ html.d31.d31 body .lv81-v.d.lv46-tr{background:#1D4ED8;}
       <button class="q-btn q-pm2" onclick="togglePM()" id="btn-pm2">🦺 PM</button>
     </div>
     <span class="m-lbl" id="tip-lbl">Indicatori</span>
+    <div id="m-parc" class="parc-banda parc-plin" style="display:none"></div><!-- [19.4] -->
     <div class="tip-btns" id="tip-btns-wrap">
       <button class="tip-btn" id="tzl" onclick="sTip('zl')">Zi lucrătoare</button>
       <button class="tip-btn" id="twe" onclick="sTip('we')">Sâmbătă / Duminică</button>
@@ -8778,6 +8801,7 @@ function _htmlTabIndicatori(){
   return `
     <button onclick="indNouDeschide()" style="width:100%;padding:13px;border-radius:12px;border:none;background:#22d3a5;color:#04261d;font-size:0.8rem;font-weight:900;">📥 Încarcă indicatori noi</button>
     <div style="font-size:0.56rem;color:#64748b;text-align:center;margin:5px 0 12px;">PDF-ul „Indicatori ore” sau fișierul de la Claude</div>
+    <div id="parc-card"></div>
     <div id="indt-reorg"></div>
     <div id="inda-corp"></div>
     <div style="background:#0b0f1a;border:1px solid #1e2d47;border-radius:14px;padding:12px 14px;margin:12px 0;">
@@ -8787,7 +8811,82 @@ function _htmlTabIndicatori(){
     <button onclick="INDT.toate=!INDT.toate;indAlegeDeseneaza()" style="width:100%;display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:12px;border:1px solid #1e2d47;background:#0b0f1a;color:#e2e8f0;font-size:0.72rem;font-weight:800;cursor:pointer;margin-bottom:10px;"><span>🔎 Caută un tur în toate depourile</span><span style="color:#64748b;">${INDT.toate ? '▴' : '›'}</span></button>
     <div id="indt-toate"></div>`;
 }
+// [19.4] ❄ PARC DE SĂRBĂTOARE — adminul alege perioada și ce program se circulă în fiecare zi lucrătoare din ea
+const PRC = { de:'', pana:'', z:null, des:null };
+const _prcIso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+function _prcZile(de, pana){
+  const out = []; if(!/^\d{4}-\d{2}-\d{2}$/.test(de || '') || !/^\d{4}-\d{2}-\d{2}$/.test(pana || '') || pana < de) return out;
+  const [a, l, z] = de.split('-').map(Number);
+  for(let i = 0; i < 40; i++){
+    const t = new Date(a, l - 1, z + i), iso = _prcIso(t); if(iso > pana) break;
+    const A = t.getFullYear(), L = t.getMonth() + 1, Z = t.getDate(), sb = getSarb(A, L, Z), w = isWE(A, L, Z);
+    out.push({ iso, t, fix: sb ? String(sb).split(' · ')[0] : w ? 'weekend' : '' });
+  }
+  return out;
+}
+function _prcIncepe(){
+  const c = _indCache().parc, azi = _isoAzi();
+  if(c && c.de && c.pana && c.pana >= azi){ PRC.de = c.de; PRC.pana = c.pana; PRC.z = Object.assign({}, c.z || {}); PRC.pus = true; }
+  else { const d = new Date(), a = d.getFullYear() - (d.getMonth() === 0 && d.getDate() <= 10 ? 1 : 0); PRC.de = `${a}-12-26`; PRC.pana = `${a + 1}-01-10`; PRC.z = {}; PRC.pus = false; }
+  _prcZile(PRC.de, PRC.pana).forEach(x => { if(!x.fix && !PRC.pus) PRC.z[x.iso] = 'd'; });
+  if(PRC.des === null){ const m = new Date().getMonth(); PRC.des = PRC.pus || m === 11 || (m === 0 && new Date().getDate() <= 10); }
+}
+function parcDeseneaza(mesaj, col){
+  const box = document.getElementById('parc-card'); if(!box) return;
+  if(!PRC.z) _prcIncepe();
+  const Z = _prcZile(PRC.de, PRC.pana), ZN2 = ['Du','Lu','Ma','Mi','Jo','Vi','Sâ'], LN = ['ian','feb','mar','apr','mai','iun','iul','aug','sep','oct','nov','dec'];
+  let rand = '';
+  for(let i = 0; i < Z.length; i++){
+    const x = Z[i];
+    if(x.fix){
+      let j = i; while(j + 1 < Z.length && Z[j + 1].fix) j++;
+      const G = Z.slice(i, j + 1), u = G[G.length - 1], sf = [...new Set(G.map(g => g.fix))].join(', ');
+      const et = G.length === 1 ? `${x.t.getDate()} ${LN[x.t.getMonth()]}` : x.t.getMonth() === u.t.getMonth() ? `${x.t.getDate()}–${u.t.getDate()} ${LN[u.t.getMonth()]}` : `${x.t.getDate()} ${LN[x.t.getMonth()]} – ${u.t.getDate()} ${LN[u.t.getMonth()]}`;
+      rand += `<div class="prc-r"><b style="color:#94a3b8;">${et}</b><span style="flex:1;color:#64748b;font-size:0.64rem;">${esc(sf)} · deja așa</span></div>`; i = j; continue;
+    }
+    const v = PRC.z[x.iso] || 'l', bt = (k, t) => `<button onclick="parcZiPune('${x.iso}','${k}')" aria-pressed="${v === k}" class="${v === k ? (k === 'l' ? 'on-l' : 'on') : ''}">${t}</button>`;
+    rand += `<div class="prc-r"><b>${ZN2[x.t.getDay()]} ${x.t.getDate()} ${LN[x.t.getMonth()]}</b><span class="prc-b">${bt('l', 'Lucru')}${bt('s', 'Sâmbătă')}${bt('d', 'Duminică')}</span></div>`;
+  }
+  let dupa = ''; if(Z.length){ const [a, l, z] = PRC.pana.split('-').map(Number), t = new Date(a, l - 1, z + 1); dupa = t.toLocaleDateString('ro-RO', { day:'numeric', month:'long' }); }
+  box.innerHTML = `<div class="prc">
+    <button class="prc-cap" onclick="PRC.des=!PRC.des;parcDeseneaza()" aria-expanded="${!!PRC.des}"><span>❄ Parc de sărbătoare${PRC.pus ? ' <small>· pus pentru toți</small>' : ''}</span><span>${PRC.des ? '▴' : '▾'}</span></button>
+    ${!PRC.des ? '' : `<div class="prc-s">Alegi perioada, apoi ce program se circulă în fiecare zi. Atingi o zi ca s-o schimbi.</div>
+    <div style="display:flex;gap:8px;margin-bottom:8px;"><label>De la<input type="date" value="${esc(PRC.de)}" onchange="parcPerioada('de',this.value)"></label><label>Până la<input type="date" value="${esc(PRC.pana)}" onchange="parcPerioada('pana',this.value)"></label></div>
+    ${rand || '<div class="prc-s" style="color:#f59e0b;">Alege o perioadă bună: „Până la” după „De la”.</div>'}
+    <button id="prc-pune" class="prc-pune" onclick="parcTrimite(false)" ${Z.length ? '' : 'disabled'}>✓ Pune pentru toți</button>
+    <div id="prc-st" class="prc-s" style="text-align:center;margin:8px 0 0;color:${mesaj ? (col || '#4ade80') : '#64748b'};">${mesaj ? esc(mesaj) : dupa ? `Din ${dupa} revine singur programul obișnuit.` : ''}</div>
+    ${PRC.pus ? '<button class="prc-scoate" onclick="parcTrimite(true)">Scoate parcul de sărbătoare</button>' : ''}`}
+  </div>`;
+}
+function parcZiPune(iso, k){ if(k === 'l') delete PRC.z[iso]; else PRC.z[iso] = k; parcDeseneaza(); }
+function parcPerioada(c, v){
+  const vechi = new Set(_prcZile(PRC.de, PRC.pana).map(x => x.iso)); PRC[c] = v;
+  _prcZile(PRC.de, PRC.pana).forEach(x => { if(!x.fix && !vechi.has(x.iso) && !PRC.z[x.iso]) PRC.z[x.iso] = 'd'; });   // zilele nou intrate pornesc pe duminică
+  parcDeseneaza();
+}
+async function parcTrimite(scoate){
+  if(scoate && !confirm('Scoți parcul de sărbătoare pentru toți? Zilele de azi încolo revin la programul de zi lucrătoare.')) return;
+  const L = _prcZile(PRC.de, PRC.pana), z = {};
+  if(!scoate){
+    if(L.length && L[L.length - 1].iso < PRC.pana){ parcDeseneaza('Perioada e prea lungă: cel mult 40 de zile.', '#f87171'); return; }
+    L.forEach(x => { if(!x.fix && PRC.z[x.iso]) z[x.iso] = PRC.z[x.iso]; });
+    if(!Object.keys(z).length){ parcDeseneaza('Nicio zi nu e pusă pe sâmbătă sau duminică.', '#f87171'); return; }
+  }
+  const b = document.getElementById('prc-pune'), st = document.getElementById('prc-st'); if(b) b.disabled = true; if(st){ st.style.color = '#94a3b8'; st.textContent = 'Se trimite…'; }
+  try{
+    const r = await adminCerere({ actiune:'parcPune', scoate: !!scoate, de: PRC.de, pana: PRC.pana, z });
+    // intră pe loc în telefonul adminului; ceilalți îl iau la deschiderea aplicației
+    try{ const c = _indCache(); c.parc = r.parc || null; localStorage.setItem(IND_KEY, JSON.stringify(c)); }catch(e){}
+    PARC = (r.parc && r.parc.z) || {}; try{ _bumpMem(); if(typeof GPS === 'object' && GPS){ GPS._tzm = {}; GPS._al = {}; } }catch(e){}
+    try{ _indActualizeazaZileAuto(); }catch(e){}
+    try{ renderView(); rTabs(); }catch(e){}
+    try{ pushSyncDupaModificare(); }catch(e){}
+    PRC.z = null; PRC.des = true; const n = Object.keys(z).length;
+    parcDeseneaza(scoate ? '✓ Scos. Zilele au revenit la programul obișnuit.' : `✓ Pus pentru toți: ${n} ${n === 1 ? 'zi' : 'zile'}. Colegii îl primesc când deschid aplicația.`);
+  }catch(e){ const m = String(e && e.message || e); parcDeseneaza('✕ ' + (/necunoscut/i.test(m) ? 'Serverul încă nu s-a actualizat. Mai încearcă peste câteva minute.' : m), '#f87171'); }
+}
 function indTabIncarca(){
+  PRC.z = null; try{ parcDeseneaza(); }catch(e){}   // [19.4]
   indAlegeDeseneaza();
   try{ adminIndLista().then(() => { indReorgDeseneaza(); indAlegeDeseneaza(); }); }catch(e){}
 }
@@ -10725,6 +10824,7 @@ function _adm2Text(e){
     case 'stergeDispozitiv': return `📱 a scos un telefon de pe ${t}`;
     case 'readuBackup': case 'recupereaza': return `♻️ a recuperat programul lui ${t}`;
     case 'indicatoriPropune': return `⏱️ a modificat indicatorii ${x}`;
+    case 'parcPune': return `❄ a schimbat parcul de sărbătoare ${x}`;   // [19.4]
     case 'indicatoriAproba': return `✓ a aprobat indicatori ${x}`;
     case 'indicatoriRespinge': return `✕ a respins indicatori ${x}`;
     case 'indicatoriAnuleaza': return '↺ a anulat o modificare de indicatori';
@@ -13179,7 +13279,7 @@ async function adminLinieCauta(){
   for(const s of surse) for(const k of Object.keys(oameni[s] || {}))
     if(!ture.some(x => x.k === k && (x.tr ? x.src === s : true))) ture.push({ k, tur: _nrTur(k), grup: tram ? s : (s === 'troleibuze' ? 'tb' : '?'), src: s, tr: tram, faraOre: true });
   ture.sort((x, y) => x.tur - y.tur || String(x.grup).localeCompare(String(y.grup)));
-  const ziTxt = sb ? 'sărbătoare' + (typeof sb === 'string' ? ' · ' + sb : '') : { l: 'zi de lucru', s: 'sâmbătă', d: 'duminică' }[t];
+  const ziTxt = sb ? 'sărbătoare' + (typeof sb === 'string' ? ' · ' + sb : '') : (_parcZi(a, l, z) ? '❄ parc de sărbătoare · program de ' : '') + { l: 'zi de lucru', s: 'sâmbătă', d: 'duminică' }[t];
   let dataTxt = iso; try{ dataTxt = new Date(a, l - 1, z).toLocaleDateString('ro-RO', { weekday: 'long', day: 'numeric', month: 'long' }); }catch(e){}
   if(!ture.length){ rez.innerHTML = `<div style="font-size:0.62rem;color:#f59e0b;">Nu găsesc linia ${esc(linieAfis(lin))} în indicatori sau în repartizări (${esc(dataTxt)}).</div>`; return; }
   const eu = String(fbGetNr() || '');
@@ -16981,7 +17081,7 @@ let DB_VICTORIA   = {zl:{},we:{}};
 let DB_LOADED = false;
 // ── Versiunea aplicației — se vede discret lângă titlu, ca să știi sigur
 // că rulează ultimul fișier urcat. Crește la fiecare index.html nou.
-const APP_VERSION = '19.3';   // [19.3] din Depoul Victoria nu se iese direct la Aeroport Băneasa · [19.2] minutele din depou la capăt: fără capetele de la poartă și fără capete scrise greșit (Colentina → Pantelimon) · [19.1] Mers live: vagoanele la locul lor pe stații, numărul și tura pe un rând · [19.0] vagonul prins târziu de GPS: ora ieșirii se socotește înapoi de la primul capăt · [18.9] minutele din depou la capăt, fără drumurile imposibile; vecinii inversați se pun la rând · [18.8] vagoanele cu ora aproximativă se pun strict la rând între cele sigure (linia 41) · [18.7] capătul de aseară nu mai intră în foaia de azi (vagoane fără tură pe 41) · [18.6] turele la rând și pe depouri (linia 41); ora sigură are întâietate · [18.5] vagoanele prinse târziu de GPS își iau tura după rândul de pe linie · [18.4] turele inversate se îndreaptă după ordinea vagoanelor pe linie (401 cu 415) · [18.3] tura la vagoanele cu ieșirea notată greșit (208, 410, 3885, 4016) · [18.2] troleibuzele date de STB pe linii de tramvai nu mai iau turele tramvaielor · [18.1] Foi de parcurs: devierile de pe traseu (ora ieșirii, capătul unde ajunge, ora revenirii), de pe 23.12 · [18.0] Mers live: vagonul cu două aparate apare doar pe linia turei lui (411) · [17.9] tura de dimineață nu mai rămâne ocupată de o potrivire slabă (411) · [17.8] tura și la vagoanele ieșite târziu din depou, după locul schimbului (405) · [17.7] vagonul își ia tura de dimineață și când iese în altă ordine decât turele (411) · [17.6] Mers live: vagonul care iese din nou din depou după-amiaza își reia tura de dimineață; 417 rămâne pe linia lui · [17.5] Mers live: fără autobuze / troleibuze puse greșit pe tramvai (6811, 5240), 417 la locul lui · [17.4] „R” și la vagoanele cu două aparate GPS (411), ture mai sigure (405, 3865 / 3896) · [17.3] Mers live: „R” sub vagonul care se retrage la depou · [17.2] Mers live: tura fiecărui vagon (T23) sub număr · [17.1] Legitimația: căsuța „Nu ai legitimația scanată” cu buton pe prima pagină, permanentă; fereastra nu mai apare singură la intrare · [17.0] Tramvaiul 417 recunoscut după înmatriculare (B15466) · [16.99] Vagoanele recunoscute după GPS: tramvaiele trimise fără înmatriculare nu mai sunt sărite, numărul din tabelul flotei, scoasă o corectură veche (codul GPS 209 nu mai e 3847) · [16.98] Foi de parcurs: turele Titanului de pe 4, 7, 27 pot ieși iar și din Giurgiu, și din Dudești (doar linia 23 e numai din Giurgiu) · [16.97] Foi de parcurs: turele Titanului pe depouri după linie (23 din Giurgiu; 4, 7, 27 din Dudești) · [16.96] Foi de parcurs: schimbul și tura din programul omului din aplicație (nu mai apar „10154?, 11865?”); fără intrarea de aseară; tura care se termină în depou nu mai e dată unui tramvai care a mers mai departe pe linie · [16.95] Foi de parcurs: tramvaiele văzute abia pe linie (GPS oprit peste noapte) primesc ieșirea și tura; tura se verifică și după sfârșitul schimbului 1 · [16.94] Foi de parcurs: zilele se aleg din calendar, oricare (nu neapărat la rând), până la 7 · [16.93] Depou ↔ capăt: și retragerea (de la ultimul capăt până la intrarea în depou), cu medii pe ore și PDF · [16.92] Din depou la capăt: liniile cu capătul la poarta depoului (25 Militari, 32 Alexandria, 53 București Noi) au accesul ~1 min · [16.91] Foi de parcurs: omul schimbului 2 în căsuța lui (după orele din repartizare); sosirile pe linia tramvaiului (nu 10 în loc de 1) · [16.90] Foi de parcurs: linia greșită de la STB (1 ↔ 10, aceleași capete și șine) nu mai apare: linia sigură din TPBI, iar o linie fără ture la depoul tramvaiului iese din listă. [16.89] Foi de parcurs: turele se potrivesc după ordinea ieșirilor din depou (tramvaiele unui depou ies în ordinea turelor, cu cam același avans), nu doar după ora cea mai apropiată — pe toate liniile. [16.88] Foi de parcurs: tura depoului propriu are întâietate față de Titan / București Noi; se acceptă ieșiri până la 20 min după ora turei. [16.87] Foi de parcurs: tura se caută și printre turele Titanului (ies din Dudești / Giurgiu) și București Noi (ies din Victoria), după ora ieșirii din depou (de obicei înainte de tură); o tură = un tramvai. [16.86] Foi de parcurs: căutare după numărul de serviciu (zilele lui, tramvaiul de pe tura lui, PDF doar cu schimbul lui). [16.85] Poziția GPS a tramvaielor se citește la 30 de secunde (înainte la un minut); în PDF „13 min” nu se mai rupe pe două rânduri. [16.84] „Din depou la capăt” pe ore: media pe intervale (04–06, 06–10, 10–15, 15–19, 19–24) și oră cu oră, pe card, în detaliu și în PDF. [16.83] Foi de parcurs pe 1–6 zile, cu numerele de serviciu din repartizare (doar Admin); raport nou „Din depou la capăt” (media minutelor de la ieșirea din depou până la primul capăt). [16.82] Admin: swipe-ul stânga / dreapta merge și pe fila „Foi de parcurs” (nu o mai sare). [16.81] Foi de parcurs: ora de plecare sub ora de sosire; ziua despărțită pe schimburi (bandă pe fiecare schimb, linie unde preia schimbul 2). [16.80] Foi de parcurs: la capetele din fața porții depoului (Alexandria, Militari, București Noi), oprirea la capăt nu mai e luată drept intrare în depou. [16.79] Foi de parcurs: km corecți (doar drumul înainte, fără „tremuratul” GPS); o singură oprire la capăt, nu două. [16.78] Foi de parcurs: manevrele din depou (ieșit puțin și intrat iar, fără capăt de linie) nu mai apar pe foaie. [16.77] Foi de parcurs: sosirea și plecarea de la capăt se prind și când STB dă tramvaiul pe altă linie; fără ieșiri false din depou. [16.76] Foi de parcurs: filtrul de linie arată doar tramvaiele care au mers cu adevărat pe linie (câteva minute pe altă linie, date greșit de STB pe șine comune, nu mai contează); numărul tramvaiului ca la Mers live (nu codul aparatului GPS, ex. 64). [16.75] Foi de parcurs: filtre pe depou, linie și schimb (schimbul 1 / 2 după tura din indicatorii de ore), bifezi tramvaiele și „Generează PDF” — pentru fiecare tramvai, la ce oră a ajuns la capăt, capătul, plecarea, cât a stat, cursa (durată și km). [16.74] Panou Admin: filă separată „🛰 Foi de parcurs” (lista zilei pe depouri, foaia fiecărui tramvai, PDF); cardul din Statistici scos. [16.73] Panou → Statistici: „🛰 Foaie de parcurs GPS” pentru tramvaie — serverul citește o dată pe minut pozițiile și ține minte, pentru fiecare tramvai și zi, ieșirea / intrarea în depou, sosirea și plecarea de la capete (cu durata și km fiecărei curse), golurile de semnal și km totali; lista zilei pe depouri, foaia fiecărui tramvai și raport PDF. De acum înainte, păstrat 60 de zile. [16.72] Mers live: numărul dat de TPBI pentru fiecare tramvai (ex. B15466 = 417) e luat ca sigur, iar „vehiculul” fără înmatriculare cu același număr nu mai apare (nici ca „417?”). [16.71] Mers live: același tramvai nu mai apare de două ori pe linie (ex. 411 pe linia 1) — TPBI trimitea și un „vehicul” fără înmatriculare cu același număr; rămâne cel adevărat. [16.70] Panou → Repartiz.: totul pe depouri și autobaze, pe luna aleasă — un rând pentru fiecare (✓ urcată · 📥 primită, de urcat · ✕ lipsă), sus câte sunt urcate și „Amintește celor care lipsesc”; apeși pe rând și vezi ce a trimis colegul și foaia urcată; indicatorii / altceva primite stau separat, uneltele strânse jos. [16.69] Indicatori de ore mai simpli: alegi depoul / autobaza din carduri și ești direct în ea; vezi și schimbi turele în același loc (cu orele fiecărui schimb, la capăt / din garaj); data și anunțul se aleg la „Publică”. [16.68] Mai rapidă: aplicația instalată pornește pe loc din copia indicatorilor (fișierul nou vine în spate); fonturile nu mai opresc afișarea; ~50 KB de cod nefolosit scos; pozele din ghid în fișiere separate. [16.67] Pontaj: mai multe blocări (și def. tehnice) în aceeași zi — „➕ Încă o blocare”, minutele se adună singure; la program se pune doar ce trece de retragere. [16.66] Schimbul ales de om contează: numărul de pe foaie nu mai stă „în așteptare” când schimbul ales e altul decât pe foaie (cei care așteaptă așa intră singuri). [16.65] Acasă: cardul „Știri despre STB” scos. [16.64] Radio: posturile mari întâi (după audiență), + Nostalgia Radio, steluța mai ușor de nimerit, ținut apăsat → meniu. [16.63] Statistici: la „Pe ce linii ai fost” apar și orele pe fiecare linie (17 zile / 135h 40m). [16.62] Legitimații: numele citit greșit se corectează (la „Dispozitiv nou” și din fișă); scrisul cardului căutat mai bine; fără „alt număr” fals. [16.61] Chat: numele nu mai e cerut la fiecare intrare (se ia înapoi după numărul de serviciu; memoria plină nu mai oprește salvarea). [16.60] Legitimații: la „Nu e el” și „Altă poză” adminul îi poate scrie colegului (motive gata scrise); mesajul apare pe telefonul lui. [16.59] chat: fundal cu desene subțiri STB; iarna fulgi, om de zăpadă, brad, cadou, tramvai cu căciulă. [16.58] pozele de sezon: iarnă (decembrie–februarie) în antet și pe ecranul „Alege tipul vehiculului”; se schimbă singure după lună. [16.57] „telefon identic” (același model + aceeași rețea) al altui om, cu telefonul lui, nu mai e alertă la Rezolvă: rând gri ascuns; în fișă „seamănă · alt om”. [16.56] Rezolvă: adminul îi răspunde colegului „în așteptare” (doar pe telefonul lui); după aprobare discuția trece la Mesaje. [16.55] Colegi → Numere verificate cu repartizarea ține cont de legitimație: cei cu 🪪 nu mai apar la „nu apar pe foaie” cu propuneri de alt număr (au listă separată, scurtă) și nici la „programul altcuiva”; 🪪 / „fără 🪪” lângă numere la dubluri și la depou greșit. · [16.54] Antet: butonul 👥 (programul colegilor) nu mai cade pe rândul 2 când Admin are bulină — rândul se strânge singur (fără cuvântul „Depou”, apoi fără 📍). · [16.53] Depoul / autobaza din antet arată ca un buton (📍 … ▾) și apare și în meniul ⋯: „📍 Schimbă depoul / autobaza” (cu unde ești acum). Colegii mutați la altă autobază nu găseau de unde se schimbă. · [16.52] Indicatori autobuze: turele de pe foaie care în aplicație sunt la altă autobază nu mai sunt doar „Sărite” — se văd cu orele de acum și cele de pe foaie, iar adminul le mută cu „↪ Mută-le la …” (în listă apar ca „mutat de la …”). · [16.51] Cererea „număr folosit” trimisă la admin se uită după 7 zile: o cerere veche rămasă în browser (ex. Chrome deschis din Facebook) nu mai ascunde „Scanează legitimația” și nu mai arată caseta mare „Telefonul tău își șterge datele”. · [16.50] Ziua cu detașare se poate modifica: „Intrat în depou la”, suplimentarul și orele schimbate de mână (start / sosire) se păstrează la Salvează (înainte se pierdeau); „Modifică orele manual” pornește de la orele detașării. · [16.49] Telefon cu număr pus, dar neînregistrat pe el (date șterse, deschis din alt loc): la deschidere, la notificări și la salvare apare ecranul „Telefonul nu mai e recunoscut” cu legitimația / cererea, în loc de eroarea „Telefonul nu e înregistrat pe numărul ăsta”. · [16.48] Depoul Colentina, linia 5: accesul e la Aeroport Băneasa (schimbul 1 la toate turele, zi de lucru și weekend, și schimbul 2 la turele care ies din depou). · [16.47] În fereastra zilei, butoanele ‹ › trec la ziua de dinainte / de după fără să închizi fereastra (și peste lună; calendarul din spate trece la luna zilei). Dacă ai schimbat ceva fără să salvezi, aplicația întreabă dacă salvezi. · [16.46] Colegi → Unelte: caseta „⛔ Telefoane respinse” cu toate telefoanele respinse pe toate numerele (numărul, telefonul, când, de ce, cu cine a fost confundat, dacă e și blocat), filtre după motiv și „↺ Anulează respingerea” / „Fișa” pe fiecare rând. · [16.45] În fișa numărului, caseta „⛔ Telefoane respinse”: ce telefon a fost respins pe număr, când și de ce, cu „↺ Anulează respingerea”. Telefonul nu intră singur, doar poate încerca din nou (legitimația sau aprobarea adminului). · [16.44] Legitimația STB cu logo verde (numărul scris cu verde lângă nume) se citește: aplicația caută separat cerneala verde, fără banda albastră a cardului; și când litera din nume trece peste prima cifră. · [16.43] Legitimația tocită, murdară sau cu soare pe ea se recunoaște mai ușor drept card: ajung și bucăți din scrisul ei („DUCATOR”, „GENERALA”, „AUTOBUZ”, „TRAMVAI”…), nu doar „CARD DE IDENTITATE” întreg. · [16.42] Legitimația pozată foarte de aproape (numărul albastru lipit de logo, pe cardul vechi RATB) se citește: aplicația desparte numărul de logo și de banda colorată și îl citește singur. Sfatul de la cameră spune acum să se vadă tot cardul. · [16.41] Legitimația veche RATB (numărul albastru-deschis sub logo) se citește: aplicația caută separat cerneala albastră și o înnegrește, ca logoul mai închis să nu „acopere” numărul. · [16.40] „Număr deja folosit”: întâi „🪪 Scanează legitimația” (mare), apoi „📱 Vreau încă un dispozitiv” (cod sau legitimație); avertismentul „își șterge datele” e un rând mic, care se deschide la atingere; după intrarea cu legitimația omul află că telefonul vechi e încă pe număr și unde îl scoate. · (notele mai vechi: în istoria din GitHub)
+const APP_VERSION = '19.4';   // [19.4] parc de sărbătoare: în zilele puse de admin se iau orele de weekend · [19.3] din Depoul Victoria nu se iese direct la Aeroport Băneasa · [19.2] minutele din depou la capăt: fără capetele de la poartă și fără capete scrise greșit (Colentina → Pantelimon) · [19.1] Mers live: vagoanele la locul lor pe stații, numărul și tura pe un rând · [19.0] vagonul prins târziu de GPS: ora ieșirii se socotește înapoi de la primul capăt · [18.9] minutele din depou la capăt, fără drumurile imposibile; vecinii inversați se pun la rând · [18.8] vagoanele cu ora aproximativă se pun strict la rând între cele sigure (linia 41) · [18.7] capătul de aseară nu mai intră în foaia de azi (vagoane fără tură pe 41) · [18.6] turele la rând și pe depouri (linia 41); ora sigură are întâietate · [18.5] vagoanele prinse târziu de GPS își iau tura după rândul de pe linie · [18.4] turele inversate se îndreaptă după ordinea vagoanelor pe linie (401 cu 415) · [18.3] tura la vagoanele cu ieșirea notată greșit (208, 410, 3885, 4016) · [18.2] troleibuzele date de STB pe linii de tramvai nu mai iau turele tramvaielor · [18.1] Foi de parcurs: devierile de pe traseu (ora ieșirii, capătul unde ajunge, ora revenirii), de pe 23.12 · [18.0] Mers live: vagonul cu două aparate apare doar pe linia turei lui (411) · [17.9] tura de dimineață nu mai rămâne ocupată de o potrivire slabă (411) · [17.8] tura și la vagoanele ieșite târziu din depou, după locul schimbului (405) · [17.7] vagonul își ia tura de dimineață și când iese în altă ordine decât turele (411) · [17.6] Mers live: vagonul care iese din nou din depou după-amiaza își reia tura de dimineață; 417 rămâne pe linia lui · [17.5] Mers live: fără autobuze / troleibuze puse greșit pe tramvai (6811, 5240), 417 la locul lui · [17.4] „R” și la vagoanele cu două aparate GPS (411), ture mai sigure (405, 3865 / 3896) · [17.3] Mers live: „R” sub vagonul care se retrage la depou · [17.2] Mers live: tura fiecărui vagon (T23) sub număr · [17.1] Legitimația: căsuța „Nu ai legitimația scanată” cu buton pe prima pagină, permanentă; fereastra nu mai apare singură la intrare · [17.0] Tramvaiul 417 recunoscut după înmatriculare (B15466) · [16.99] Vagoanele recunoscute după GPS: tramvaiele trimise fără înmatriculare nu mai sunt sărite, numărul din tabelul flotei, scoasă o corectură veche (codul GPS 209 nu mai e 3847) · [16.98] Foi de parcurs: turele Titanului de pe 4, 7, 27 pot ieși iar și din Giurgiu, și din Dudești (doar linia 23 e numai din Giurgiu) · [16.97] Foi de parcurs: turele Titanului pe depouri după linie (23 din Giurgiu; 4, 7, 27 din Dudești) · [16.96] Foi de parcurs: schimbul și tura din programul omului din aplicație (nu mai apar „10154?, 11865?”); fără intrarea de aseară; tura care se termină în depou nu mai e dată unui tramvai care a mers mai departe pe linie · [16.95] Foi de parcurs: tramvaiele văzute abia pe linie (GPS oprit peste noapte) primesc ieșirea și tura; tura se verifică și după sfârșitul schimbului 1 · [16.94] Foi de parcurs: zilele se aleg din calendar, oricare (nu neapărat la rând), până la 7 · [16.93] Depou ↔ capăt: și retragerea (de la ultimul capăt până la intrarea în depou), cu medii pe ore și PDF · [16.92] Din depou la capăt: liniile cu capătul la poarta depoului (25 Militari, 32 Alexandria, 53 București Noi) au accesul ~1 min · [16.91] Foi de parcurs: omul schimbului 2 în căsuța lui (după orele din repartizare); sosirile pe linia tramvaiului (nu 10 în loc de 1) · [16.90] Foi de parcurs: linia greșită de la STB (1 ↔ 10, aceleași capete și șine) nu mai apare: linia sigură din TPBI, iar o linie fără ture la depoul tramvaiului iese din listă. [16.89] Foi de parcurs: turele se potrivesc după ordinea ieșirilor din depou (tramvaiele unui depou ies în ordinea turelor, cu cam același avans), nu doar după ora cea mai apropiată — pe toate liniile. [16.88] Foi de parcurs: tura depoului propriu are întâietate față de Titan / București Noi; se acceptă ieșiri până la 20 min după ora turei. [16.87] Foi de parcurs: tura se caută și printre turele Titanului (ies din Dudești / Giurgiu) și București Noi (ies din Victoria), după ora ieșirii din depou (de obicei înainte de tură); o tură = un tramvai. [16.86] Foi de parcurs: căutare după numărul de serviciu (zilele lui, tramvaiul de pe tura lui, PDF doar cu schimbul lui). [16.85] Poziția GPS a tramvaielor se citește la 30 de secunde (înainte la un minut); în PDF „13 min” nu se mai rupe pe două rânduri. [16.84] „Din depou la capăt” pe ore: media pe intervale (04–06, 06–10, 10–15, 15–19, 19–24) și oră cu oră, pe card, în detaliu și în PDF. [16.83] Foi de parcurs pe 1–6 zile, cu numerele de serviciu din repartizare (doar Admin); raport nou „Din depou la capăt” (media minutelor de la ieșirea din depou până la primul capăt). [16.82] Admin: swipe-ul stânga / dreapta merge și pe fila „Foi de parcurs” (nu o mai sare). [16.81] Foi de parcurs: ora de plecare sub ora de sosire; ziua despărțită pe schimburi (bandă pe fiecare schimb, linie unde preia schimbul 2). [16.80] Foi de parcurs: la capetele din fața porții depoului (Alexandria, Militari, București Noi), oprirea la capăt nu mai e luată drept intrare în depou. [16.79] Foi de parcurs: km corecți (doar drumul înainte, fără „tremuratul” GPS); o singură oprire la capăt, nu două. [16.78] Foi de parcurs: manevrele din depou (ieșit puțin și intrat iar, fără capăt de linie) nu mai apar pe foaie. [16.77] Foi de parcurs: sosirea și plecarea de la capăt se prind și când STB dă tramvaiul pe altă linie; fără ieșiri false din depou. [16.76] Foi de parcurs: filtrul de linie arată doar tramvaiele care au mers cu adevărat pe linie (câteva minute pe altă linie, date greșit de STB pe șine comune, nu mai contează); numărul tramvaiului ca la Mers live (nu codul aparatului GPS, ex. 64). [16.75] Foi de parcurs: filtre pe depou, linie și schimb (schimbul 1 / 2 după tura din indicatorii de ore), bifezi tramvaiele și „Generează PDF” — pentru fiecare tramvai, la ce oră a ajuns la capăt, capătul, plecarea, cât a stat, cursa (durată și km). [16.74] Panou Admin: filă separată „🛰 Foi de parcurs” (lista zilei pe depouri, foaia fiecărui tramvai, PDF); cardul din Statistici scos. [16.73] Panou → Statistici: „🛰 Foaie de parcurs GPS” pentru tramvaie — serverul citește o dată pe minut pozițiile și ține minte, pentru fiecare tramvai și zi, ieșirea / intrarea în depou, sosirea și plecarea de la capete (cu durata și km fiecărei curse), golurile de semnal și km totali; lista zilei pe depouri, foaia fiecărui tramvai și raport PDF. De acum înainte, păstrat 60 de zile. [16.72] Mers live: numărul dat de TPBI pentru fiecare tramvai (ex. B15466 = 417) e luat ca sigur, iar „vehiculul” fără înmatriculare cu același număr nu mai apare (nici ca „417?”). [16.71] Mers live: același tramvai nu mai apare de două ori pe linie (ex. 411 pe linia 1) — TPBI trimitea și un „vehicul” fără înmatriculare cu același număr; rămâne cel adevărat. [16.70] Panou → Repartiz.: totul pe depouri și autobaze, pe luna aleasă — un rând pentru fiecare (✓ urcată · 📥 primită, de urcat · ✕ lipsă), sus câte sunt urcate și „Amintește celor care lipsesc”; apeși pe rând și vezi ce a trimis colegul și foaia urcată; indicatorii / altceva primite stau separat, uneltele strânse jos. [16.69] Indicatori de ore mai simpli: alegi depoul / autobaza din carduri și ești direct în ea; vezi și schimbi turele în același loc (cu orele fiecărui schimb, la capăt / din garaj); data și anunțul se aleg la „Publică”. [16.68] Mai rapidă: aplicația instalată pornește pe loc din copia indicatorilor (fișierul nou vine în spate); fonturile nu mai opresc afișarea; ~50 KB de cod nefolosit scos; pozele din ghid în fișiere separate. [16.67] Pontaj: mai multe blocări (și def. tehnice) în aceeași zi — „➕ Încă o blocare”, minutele se adună singure; la program se pune doar ce trece de retragere. [16.66] Schimbul ales de om contează: numărul de pe foaie nu mai stă „în așteptare” când schimbul ales e altul decât pe foaie (cei care așteaptă așa intră singuri). [16.65] Acasă: cardul „Știri despre STB” scos. [16.64] Radio: posturile mari întâi (după audiență), + Nostalgia Radio, steluța mai ușor de nimerit, ținut apăsat → meniu. [16.63] Statistici: la „Pe ce linii ai fost” apar și orele pe fiecare linie (17 zile / 135h 40m). [16.62] Legitimații: numele citit greșit se corectează (la „Dispozitiv nou” și din fișă); scrisul cardului căutat mai bine; fără „alt număr” fals. [16.61] Chat: numele nu mai e cerut la fiecare intrare (se ia înapoi după numărul de serviciu; memoria plină nu mai oprește salvarea). [16.60] Legitimații: la „Nu e el” și „Altă poză” adminul îi poate scrie colegului (motive gata scrise); mesajul apare pe telefonul lui. [16.59] chat: fundal cu desene subțiri STB; iarna fulgi, om de zăpadă, brad, cadou, tramvai cu căciulă. [16.58] pozele de sezon: iarnă (decembrie–februarie) în antet și pe ecranul „Alege tipul vehiculului”; se schimbă singure după lună. [16.57] „telefon identic” (același model + aceeași rețea) al altui om, cu telefonul lui, nu mai e alertă la Rezolvă: rând gri ascuns; în fișă „seamănă · alt om”. [16.56] Rezolvă: adminul îi răspunde colegului „în așteptare” (doar pe telefonul lui); după aprobare discuția trece la Mesaje. [16.55] Colegi → Numere verificate cu repartizarea ține cont de legitimație: cei cu 🪪 nu mai apar la „nu apar pe foaie” cu propuneri de alt număr (au listă separată, scurtă) și nici la „programul altcuiva”; 🪪 / „fără 🪪” lângă numere la dubluri și la depou greșit. · [16.54] Antet: butonul 👥 (programul colegilor) nu mai cade pe rândul 2 când Admin are bulină — rândul se strânge singur (fără cuvântul „Depou”, apoi fără 📍). · [16.53] Depoul / autobaza din antet arată ca un buton (📍 … ▾) și apare și în meniul ⋯: „📍 Schimbă depoul / autobaza” (cu unde ești acum). Colegii mutați la altă autobază nu găseau de unde se schimbă. · [16.52] Indicatori autobuze: turele de pe foaie care în aplicație sunt la altă autobază nu mai sunt doar „Sărite” — se văd cu orele de acum și cele de pe foaie, iar adminul le mută cu „↪ Mută-le la …” (în listă apar ca „mutat de la …”). · [16.51] Cererea „număr folosit” trimisă la admin se uită după 7 zile: o cerere veche rămasă în browser (ex. Chrome deschis din Facebook) nu mai ascunde „Scanează legitimația” și nu mai arată caseta mare „Telefonul tău își șterge datele”. · [16.50] Ziua cu detașare se poate modifica: „Intrat în depou la”, suplimentarul și orele schimbate de mână (start / sosire) se păstrează la Salvează (înainte se pierdeau); „Modifică orele manual” pornește de la orele detașării. · [16.49] Telefon cu număr pus, dar neînregistrat pe el (date șterse, deschis din alt loc): la deschidere, la notificări și la salvare apare ecranul „Telefonul nu mai e recunoscut” cu legitimația / cererea, în loc de eroarea „Telefonul nu e înregistrat pe numărul ăsta”. · [16.48] Depoul Colentina, linia 5: accesul e la Aeroport Băneasa (schimbul 1 la toate turele, zi de lucru și weekend, și schimbul 2 la turele care ies din depou). · [16.47] În fereastra zilei, butoanele ‹ › trec la ziua de dinainte / de după fără să închizi fereastra (și peste lună; calendarul din spate trece la luna zilei). Dacă ai schimbat ceva fără să salvezi, aplicația întreabă dacă salvezi. · [16.46] Colegi → Unelte: caseta „⛔ Telefoane respinse” cu toate telefoanele respinse pe toate numerele (numărul, telefonul, când, de ce, cu cine a fost confundat, dacă e și blocat), filtre după motiv și „↺ Anulează respingerea” / „Fișa” pe fiecare rând. · [16.45] În fișa numărului, caseta „⛔ Telefoane respinse”: ce telefon a fost respins pe număr, când și de ce, cu „↺ Anulează respingerea”. Telefonul nu intră singur, doar poate încerca din nou (legitimația sau aprobarea adminului). · [16.44] Legitimația STB cu logo verde (numărul scris cu verde lângă nume) se citește: aplicația caută separat cerneala verde, fără banda albastră a cardului; și când litera din nume trece peste prima cifră. · [16.43] Legitimația tocită, murdară sau cu soare pe ea se recunoaște mai ușor drept card: ajung și bucăți din scrisul ei („DUCATOR”, „GENERALA”, „AUTOBUZ”, „TRAMVAI”…), nu doar „CARD DE IDENTITATE” întreg. · [16.42] Legitimația pozată foarte de aproape (numărul albastru lipit de logo, pe cardul vechi RATB) se citește: aplicația desparte numărul de logo și de banda colorată și îl citește singur. Sfatul de la cameră spune acum să se vadă tot cardul. · [16.41] Legitimația veche RATB (numărul albastru-deschis sub logo) se citește: aplicația caută separat cerneala albastră și o înnegrește, ca logoul mai închis să nu „acopere” numărul. · [16.40] „Număr deja folosit”: întâi „🪪 Scanează legitimația” (mare), apoi „📱 Vreau încă un dispozitiv” (cod sau legitimație); avertismentul „își șterge datele” e un rând mic, care se deschide la atingere; după intrarea cu legitimația omul află că telefonul vechi e încă pe număr și unde îl scoate. · (notele mai vechi: în istoria din GitHub)
 // [3.0]   // [3.0] repartizarea urcată desfăcută pe autobaze, amintire pe autobaze, fără rândul vechi Troleibuze; [2.9] blocarea definitivă prinde și telefonul (și cu alt număr); [2.8] autobuze: fără „Ultimele ture” deasupra formularului; [2.7] verificare completă: securitate worker, ștergerea după 6 luni, copii offline, N117 salvat corect, Înapoi; [2.6] „unde lucrează” după repartizare și zilele din ultimele 2 luni, nu după marcajul telefonului; [2.5] zilele de pe alte depouri se pot șterge (fișă + listă pentru toți); [2.4] liniile de noapte: 517 se arată N117 peste tot, PDF „Bucureștii Noi” recunoscut corect; [2.3] admin 2: coleg cu acces la tot panoul, cu codul lui, jurnal, cod nou / taie accesul; [2.2] indicatori: calendar propriu pentru „intră în vigoare”, avertizare fără dată; [2.1] două feluri de blocare (număr greșit / definitiv), banda se plimbă și pe iPhone cu „Reducere mișcare”; [2.0] „Scrie-i adminului” la număr folosit / blocat, rezolvare dintr-o apăsare, fără numărul de telefon; [1.9] banda: „Scrie-i adminului” la apăsare; [1.8] pozele trimise la admin: rezoluție întreagă, una câte una; [1.7] confidențialitatea: butonul jos în meniul 💾, pagina mereu proaspătă; [1.6] confidențialitate, scrie-i adminului, erori raportate; [1.5] Statistici: totalul sus, depourile, colegi noi jos; [1.4] admin: casete care se strâng la loc, banda în Mesaje; [1.3] ✕ pe foile de jos (Trimite la admin, Ora de pe indicator); [1.2] banda de avertizare, trimite foaia la admin, colegi noi, FB pe poză, Susține pe Acasă; [1.1] de aici crește la fiecare livrare; [1.0] numerotare resetată din nou la cererea ei (după 11.47); [2.0] prima resetare, după 19.14
 // [v5.4] tab Acasă, anunțuri care rămân pe ecran, săptămâna strânsă, cardul lunii
 // [v5.5] ștergerea de pe telefon se face pe depouri, bifate de om
@@ -17040,6 +17140,49 @@ function actualizeazaLiniiDepouri(data){
 // ══════════════════════════════════════════════════════════════
 const IND_KEY = 'stb_ind_aprobate';
 function _indCache(){ try{ return JSON.parse(localStorage.getItem(IND_KEY) || 'null') || {}; }catch(e){ return {}; } }
+// ══════════════════════════════════════════════════════════════
+// [19.4] PARC DE SĂRBĂTOARE — zile lucrătoare în care se circulă cu programul de sâmbătă ('s')
+// sau de duminică ('d'), de obicei între Crăciun și Bobotează. Le pune adminul (fila Indicatori),
+// vin odată cu GET /indicatori. Schimbă DOAR tabelul de ore: la ore și bani ziua rămâne zi de lucru,
+// deci isWE() și getSarb() nu știu de ele.
+// ══════════════════════════════════════════════════════════════
+let PARC = (_indCache().parc || {}).z || {};
+function _parcZi(a, l, z){ return PARC[`${a}-${String(l).padStart(2,'0')}-${String(z).padStart(2,'0')}`] || ''; }
+// Ziua salvată, văzută cu programul zilei. O tură trecută ÎNAINTE să fie pus parcul (sau rămasă din el
+// după ce a fost scos) ia singură tabelul bun; în telefon ziua rămâne cum a scris-o omul.
+// `_parc` = ziua a fost salvată știind de parc, deci ce a ales omul atunci nu se mai atinge.
+function _parcVede(v, a, l, z){
+  if(!v || (v.t !== 'zl' && v.t !== 'we')) return v;
+  const p = _parcZi(a, l, z);
+  if(p === (v._parc || '') || (p && v._parc && v.t === 'zl')) return v;
+  const n = Object.assign({}, v, { t: p ? 'we' : 'zl' });
+  if(p) n._parc = p; else delete n._parc;
+  if(n.t !== v.t) delete n._snap;
+  if((DEPOT === 'autobuze' || DEPOT === 'troleibuze') && !v._oreFoaie){
+    // la autobuze și troleibuze orele stau scrise în zi: le schimbăm doar dacă sunt chiar cele din indicatori
+    const m = v._manual, are = m && m.tur && m.linie, cod = are ? String(m.tur + '/' + linieIntern(m.linie)).toLowerCase() : String(v.r || '').toLowerCase();
+    const F = _oreFixeTabel(`${a}-${String(l).padStart(2,'0')}-${String(z).padStart(2,'0')}`);
+    if(F && /^\d+\/\w+$/.test(cod)){
+      const o = t => _oreFixeTip(F, t, cod, v.s), L = o('l'), W = p === 's' ? (o('s') || o('d')) : (o('d') || o('s')), nou = p ? W : L;
+      const din = !m || !m.i || [L, o('s'), o('d')].some(x => x && x.i === m.i && x.r === m.r);
+      const [tur, linie] = are ? [m.tur, m.linie] : cod.split('/');
+      if(din && nou){ n._manual = Object.assign({}, m || {}, { tur, linie, i: nou.i, r: nou.r }); if(nou.g) n._manual.depou = true; else delete n._manual.depou; }
+      else if(din && p && L){ n._manual = Object.assign({}, m || {}, { tur, linie, i: '', r: '' }); n.r = cod; }
+    }
+  }
+  return n;
+}
+// turul din zi circulă în zilele de lucru, dar nu și azi, în parc
+function _parcNuCircula(s, a, l, z){
+  if(!s || s.t !== 'we' || !s.r || !_parcZi(a, l, z)) return false;
+  const iso = `${a}-${String(l).padStart(2,'0')}-${String(z).padStart(2,'0')}`, k = String(s.r).toLowerCase(), db = getDB() || {};
+  if(DEPOT === 'autobuze' || DEPOT === 'troleibuze'){
+    if(s._manual && s._manual.i) return false;
+    const F = _oreFixeTabel(iso); return !!(F && _oreFixeTip(F, 'l', k, s.s) && !_oreFixeTip(F, 'd', k, s.s) && !_oreFixeTip(F, 's', k, s.s));
+  }
+  if(s._manual && s._manual.i) return false;
+  return !tabelZi(db, true, s.r, iso)[s.r] && !!tabelZi(db, false, s.r, iso)[s.r];
+}
 function _indPatchTabel(t, d){
   const o = Object.assign({}, t || {});
   ((d && d.del) || []).forEach(k => { delete o[k]; });
@@ -17109,10 +17252,13 @@ async function _indSync(fortat){
     if(!r.ok) return false;
     const d = await r.json();
     if(!d || !d.ok) return false;
-    const vechi = JSON.stringify(_indCache().aprobate || {}), nou = JSON.stringify(d.aprobate || {});
+    // [19.4] parcul de sărbătoare; dacă serverul nu l-a putut citi, rămâne cel știut
+    const _c0 = _indCache(), _parcV = _c0.parc || null, _parcN = d.parc === undefined ? _parcV : (d.parc || null);
+    const vechi = JSON.stringify([_c0.aprobate || {}, _parcV]), nou = JSON.stringify([d.aprobate || {}, _parcN]);
     if(vechi === nou){ if(!window._indAutoLaPornire){ window._indAutoLaPornire = 1; try{ if(_indActualizeazaZileAuto()){ renderView(); rTabs(); } }catch(e){} }   // [13.9] o dată la pornire: zilele rămase fără ore
       return false; }
-    try{ localStorage.setItem(IND_KEY, JSON.stringify({ aprobate: d.aprobate || {}, t: Date.now() })); }catch(e){}
+    try{ localStorage.setItem(IND_KEY, JSON.stringify({ aprobate: d.aprobate || {}, parc: _parcN, t: Date.now() })); }catch(e){}
+    PARC = (_parcN && _parcN.z) || {}; try{ _bumpMem(); if(typeof GPS === 'object' && GPS){ GPS._tzm = {}; GPS._al = {}; } }catch(e){}   // [19.4]
     if(window._dbBrut) _applyDB(window._dbBrut);
     try{ _indActualizeazaZileAuto(); }catch(e){}
     try{ renderView(); rTabs(); }catch(e){}
@@ -17435,7 +17581,7 @@ function isDepotS1(d){return DEPOTS_S1.includes(d===undefined?DEPOT:d);}
 // Acum, dacă omul și-a ales schimbul, acela e implicit peste tot.
 function gs(a,l,z){
   const v = getMEM()[`${a}-${l}-${z}`];
-  if(v && v.t !== 'sters') return v;
+  if(v && v.t !== 'sters') return _parcVede(v, a, l, z);   // [19.4]
   return {t:'gol',r:null,s: (window.USER_SCH_ALES ? USER_SCH : (isDepotS1()?1:2))};
 }
 // [v10.0] ȘTERGEREA UNEI ZILE AJUNGE ȘI ÎN CLOUD.
@@ -17522,6 +17668,7 @@ function ss(a,l,z,v){
       event_label: v.t === 'zl' || v.t === 'we' ? 'tura' : v.t
     });
   } catch(e){}
+  if(v && typeof v === 'object'){ const _pz = (v.t === 'zl' || v.t === 'we') ? _parcZi(a, l, z) : ''; if(_pz) v._parc = _pz; else delete v._parc; }   // [19.4]
   // Când salvăm o tură (zl/we), salvăm și un snapshot cu orele exacte
   // Astfel dacă tura dispare din db.json, orele rămân
   if((v.t==='zl'||v.t==='we')&&v.r){
@@ -17736,6 +17883,12 @@ function getDD(s, an, luna, zi){
     return null;
   };
 
+  // [19.4] parc de sărbătoare: turul nu circulă în ziua asta → fără ore, cu mesajul lui
+  if(an && luna && zi && _parcNuCircula(s, an, luna, zi)){
+    try{ const _alt=_ddAltDepou(s.r, true, `${an}-${String(luna).padStart(2,'0')}-${String(zi).padStart(2,'0')}`); if(_alt) return {dd:_alt.dd, fromSnap:false, altDepou:_alt.dep}; }catch(e){}
+    const g={i:'',r:'',c:''};
+    return {dd:{s1:g, s2:Object.assign({d:false},g), linie:(dd&&dd.linie)||((db.zl||{})[s.r]||{}).linie||String(s.r).split('/')[1], _faraOre:true}, fromSnap:true, faraOre:true, parcNu:true};
+  }
   // [9.8] indicatori temporari (lucrări): tura din tabelul temporar; dacă linia e
   // schimbată și tura nu mai există în zilele astea → ⚠ (trebuie ales turul nou)
   if(an && luna && zi && (s.t==='zl'||s.t==='we')){
@@ -17858,8 +18011,13 @@ function _turLaAltDepou(key, we, iso){
   }
   return '';
 }
+function _parcCand(a, l, z){
+  const d = new Date(), e = k => { const t = new Date(d.getFullYear(), d.getMonth(), d.getDate() + k); return t.getFullYear() === a && t.getMonth() + 1 === l && t.getDate() === z; };
+  return e(0) ? 'azi' : e(1) ? 'mâine' : 'în ziua asta';
+}
 function _tempBanda(res, s, a, l, z){
   if(!res) return '';
+  if(res.parcNu) return `<div class="parc-banda" style="margin-bottom:6px;">⚠️ Parc de sărbătoare: turul tău nu circulă ${_parcCand(a,l,z)}. Pune turul din repartizarea zilnică.</div>`;   // [19.4]
   const d = x => x === '9999-12-31' ? 'nou ordin' : String(x||'').split('-').reverse().slice(0,2).join('.');
   let h = '';
   if(res.temp) h += `<div style="background:rgba(251,191,36,0.1);border:1px solid rgba(251,191,36,0.4);color:#fbbf24;border-radius:9px;padding:5px 8px;font-size:0.6rem;font-weight:800;margin-bottom:6px;">🚧 Indicatori temporari (lucrări) ${d(res.temp.de)} – ${d(res.temp.pana)}</div>`;
@@ -18085,6 +18243,7 @@ function descriereZi(a,l,z){
   if((s.t==='zl'||s.t==='we') && (s.r || (s._manual && (s._manual.tur || s._manual.linie)))){
     const _p=s.r?String(s.r).split('/'):[];
     const _tur=zi.tur || (s._manual?(s._manual.tur||''):(_p[0]||'')), _lin=zi.linie || (s._manual?(s._manual.linie||''):(_p[1]||''));
+    if(_parcNuCircula(s,a,l,z)) return '⚠️ '+(_lin?linieEt(_lin)+' ':'')+(_tur?'T'+_tur+' ':'')+'— parc de sărbătoare: turul nu circulă, pune-l pe cel din repartizarea zilnică';   // [19.4]
     return '⚠️ '+(_lin?linieEt(_lin)+' ':'')+(_tur?'T'+_tur+' ':'')+'— ai tură, dar orele lipsesc din indicatori'+(zi.sarb?' (🎉'+zi.sarb+')':'');
   }
   if(s.t==='sarb'||zi.sarb) return '🎉 '+(zi.sarb||'Sărbătoare legală');
@@ -20024,14 +20183,14 @@ function repOra(v){
 function repTipZi(a, l, z){
   if(getSarb(a, l, z)) return 'd';
   const d = new Date(a, l-1, z).getDay();
-  return d === 0 ? 'd' : (d === 6 ? 's' : 'l');
+  return d === 0 ? 'd' : (d === 6 ? 's' : (_parcZi(a, l, z) || 'l'));   // [19.4] + parcul de sărbătoare
 }
 
 // Index de ore construit din repartizările ZILNICE: tipZi|tur/linie|schimb.
 // Dicționarul `ore` din fișier ține o singură pereche pe tură, fără schimb —
 // nu e destul: aceeași tură are ore diferite la schimbul 1 față de 2.
 function repIndexOre(pachet){
-  const _ixK = DEPOT + '|' + (((getDB() || {})._ore || {})._valabilDin || '');   // [7.4]
+  const _ixK = DEPOT + '|' + (((getDB() || {})._ore || {})._valabilDin || '') + '|' + JSON.stringify(PARC);   // [7.4] · [19.4]
   if(pachet._ixOre && pachet._ixOreK === _ixK) return pachet._ixOre;
   const ix = {};
   const zl = pachet.zilnica || {};
@@ -20186,7 +20345,7 @@ function repZiDinCod(cod, a, l, z, schimb, ore){
   const c = String(cod).trim().toUpperCase();
   if(REP_ABSENTE[c]) return { t: REP_ABSENTE[c] };
   if(!/^\d+\/\d+$/.test(c)) return null;      // orice altceva (0/922, ore) se ignoră
-  const we = isWE(a, l, z) || !!getSarb(a, l, z);
+  const we = isWE(a, l, z) || !!getSarb(a, l, z) || !!_parcZi(a, l, z);   // [19.4]
   const cheie = c.toLowerCase();
   // [v12.5] O foaie lunară tipărită pe indicatorii vechi trebuie să poată
   // completa și zilele dinaintea schimbării — tura lor nu mai e în tabelul
@@ -21497,6 +21656,7 @@ function renderCalendar(){
     if(s.rezerva&&s.rezerva.i&&s.rezerva.r&&s.t!=='liber'){try{const rez_h=fmtOre(calcOre(s.rezerva.i,s.rezerva.r));if(calInfo) calInfo+=`<div style="font-size:0.42rem;color:#c084fc;line-height:1.2">🔄${rez_h}</div>`;else calInfo=`<div class="cc-tur" style="color:#c084fc;font-size:0.6rem">🔄${rez_h}</div>`;}catch(e){}}
 
     { const _t = _t2(s); if(_t) calInfo = (calInfo||'') + `<div style="font-size:0.46rem;color:#c084fc;font-weight:900;line-height:1.2">+${esc(_t.linie ? linieAfis(_t.linie) : 'T'+(_t.tur||''))}</div>`; }   // [16.6]
+    if(_parcZi(l.a,l.l,d)){ cell.classList.add('cc-parc'); calInfo=(calInfo||'')+'<div class="cc-parc-t">❄ parc</div>'; }   // [19.4]
     cell.innerHTML=`<div class="cc-num">${d}</div>${calInfo}`;
     // Click normal = deschide modal
     cell.onclick=()=>{
@@ -21515,7 +21675,8 @@ function renderCalendar(){
       '<span><i style="background:var(--cm)"></i>CM</span><span><i style="background:var(--alt)"></i>Rezervă</span>'+
       '<span><i style="background:var(--vma)"></i>VMA</span><span><i style="background:var(--spec)"></i>Tur special</span>'+
       (['autobuze','troleibuze'].includes(DEPOT)?'<span><i style="background:var(--n31b)"></i>🌙 Noapte</span>':'')+
-      '<span><b>12</b>Weekend / sărbătoare</span><span><i class="az"></i>Azi</span>';
+      '<span><b>12</b>Weekend / sărbătoare</span><span><i class="az"></i>Azi</span>'+
+      (Array.from({length:l.z},(_,i)=>_parcZi(l.a,l.l,i+1)).some(Boolean)?'<span class="parc-leg">❄ parc = ore de weekend</span>':'');   // [19.4]
     vc.appendChild(lg);
   }catch(e){}
 
@@ -21837,8 +21998,9 @@ function openM(a,l,z,faraIstoric){
   // [v7.4] La sărbătoare se circulă cu INDICATORII DE WEEKEND. Până acum ziua
   // de sărbătoare care cădea într-o zi de lucru pornea pe indicatorii de zi
   // lucrătoare, deci vedeai alte ture și alte ore decât cele care circulă.
-  const weekend=isWE(a,l,z) || !!sarb;
-  if(s.t==='we'||s.t==='zl'){mT=s.t;}else{mT=weekend?'we':'zl';}
+  const weekend=isWE(a,l,z) || !!sarb, parc=_parcZi(a,l,z);   // [19.4] parc de sărbătoare
+  { const _pb=document.getElementById('m-parc'); if(_pb){ _pb.style.display=parc?'':'none'; _pb.textContent=parc?'❄ Parc de sărbătoare · în ziua asta se iau orele de weekend':''; } }
+  if(s.t==='we'||s.t==='zl'){mT=s.t;}else{mT=(weekend||parc)?'we':'zl';}
   mS=s.s||USER_SCH;mR=s.r||null;
   // [3.3] „Vineri, 9 octombrie” sus; dedesubt depoul și luna
   { const _ZL=['Duminică','Luni','Marți','Miercuri','Joi','Vineri','Sâmbătă'], _LL=['ianuarie','februarie','martie','aprilie','mai','iunie','iulie','august','septembrie','octombrie','noiembrie','decembrie'];
@@ -22039,7 +22201,7 @@ function _detDB(dep){
 // Sărbătorile se circulă cu indicatori de weekend — la fel ca peste tot în
 // aplicație de la v7.4 încoace.
 function _detTabel(){
-  try{ return (isWE(mA,mL,mZ) || getSarb(mA,mL,mZ)) ? 'we' : 'zl'; }catch(e){ return 'zl'; }
+  try{ return (isWE(mA,mL,mZ) || getSarb(mA,mL,mZ) || _parcZi(mA,mL,mZ)) ? 'we' : 'zl'; }catch(e){ return 'zl'; }
 }
 
 function _detTure(dep, tab){
@@ -23902,8 +24064,8 @@ function _pasteToDay(a, l, d){
   // [2.7] Ziua lipită e a omului (nu „automată”), iar tipul zi lucrătoare /
   // weekend se ia după ziua în care o lipește, ca orele să vină din tabelul bun.
   const _z = {..._copiedDay};
-  delete _z._auto; delete _z._snap; delete _z._m;
-  if(_z.t === 'zl' || _z.t === 'we') _z.t = (isWE(a, l, d) || getSarb(a, l, d)) ? 'we' : 'zl';
+  delete _z._auto; delete _z._snap; delete _z._m; delete _z._parc;
+  if(_z.t === 'zl' || _z.t === 'we') _z.t = (isWE(a, l, d) || getSarb(a, l, d) || _parcZi(a, l, d)) ? 'we' : 'zl';
   ss(a, l, d, _z);
   // [15.19] rămâi în modul de copiere: lipești pe câte zile vrei (ex. concediul), apoi ✕
   rTabs(); renderView();
