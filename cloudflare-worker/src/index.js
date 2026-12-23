@@ -5518,6 +5518,18 @@ function _gpsAlocZi(zi){
       X.push({ k: pl + '|' + e[1], em: _gpsMin(e[1]), ap: !!e[3], Rm, Rs, Cm, ul: Math.max(ul, t.ul ? _gpsMin(t.ul) : 0), dep: t.dep, lin, l: l1 && (t.ln.includes(l1) || !t.ln.length) ? l1 : (t.ln[0] || l1) });   // [16.95] ap: ora ieșirii e aproximativă (văzut abia pe linie, după ieșire)
     });
   }
+  // [19.0] ieșirea aproximativă e ora la care l-a prins GPS-ul, uneori abia pe drum sau la capăt (3820 pe 23.12: prins la 05:31, la Ghencea la 05:57;
+  // 3812, ieșit sigur la 05:30, a ajuns la 06:10). Ieșirea adevărată se socotește înapoi: prima sosire la capăt minus drumul obișnuit, cel făcut
+  // de vagoanele aceluiași depou, pe aceeași linie, cu ora sigură. Doar mai devreme decât ora din GPS, niciodată mai târziu.
+  {
+    const D = {}, cap1 = ex => { const v = {}; for(const c of ex.Cm) if(!(c[0] in v)) v[c[0]] = c[1]; return Object.entries(v); }, ch = (ex, c) => ex.dep + '|' + ex.l + '|' + (ex.em < 660 ? 'd' : 'p') + '|' + c;
+    for(const ex of X) if(!ex.ap && ex.dep !== '_' && ex.l) for(const [c, t] of cap1(ex)) if(t - ex.em > 0 && t - ex.em < 150) (D[ch(ex, c)] = D[ch(ex, c)] || []).push(t - ex.em);
+    for(const L of Object.values(D)) L.sort((x, y) => x - y);
+    for(const ex of X) if(ex.ap && ex.dep !== '_' && ex.l && ex.Cm.length){
+      const c = ex.Cm[0], L = D[ch(ex, c[0])]; if(!L || L.length < 3 || L[(L.length * 3) >> 2] - L[L.length >> 2] > 15) continue;   // drumul obișnuit trebuie să fie clar
+      const e = c[1] - L[L.length >> 1]; if(e < ex.em && ex.em - e <= 100) ex.em = e;
+    }
+  }
   const tarz = (ex, dd) => ex.ap && dd < 0 ? Math.min(0, dd + 8) : dd;   // [16.95] ieșire aproximativă: văzut cu până la 8 min după ieșirea reală
   // [16.95] sfârșitul schimbului 1 se potrivește? Tura care se termină în depou (schimbul 2 iese din depou, sau nu are schimbul 2):
   // tramvaiul intră în depou pe la ora de sfârșit. Tura cu schimb la capăt: tramvaiul NU intră în depou înainte de ora schimbului.
