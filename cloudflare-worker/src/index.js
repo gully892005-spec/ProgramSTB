@@ -5085,7 +5085,9 @@ async function _gpsMinut(env) {
       }
     }
     // ── 2. fiecare tramvai ──
-    const ev = (z, k, cheie, arr) => { W[`gps/zi/${z}/${k}/e/${cheie}`] = arr; };
+    // [18.7] sosirea la capăt și intrarea în depou se scriu în ziua lor, nu în ziua în care a revenit semnalul (3801: capătul de la 23:35 ajungea în foaia de a doua zi)
+    // plecarea de a doua zi (a dormit fără semnal la capăt) nu se scrie la sosirea de aseară: ar ieși „6 ore la capăt”
+    const ev = (z, k, cheie, arr) => { if (arr[0] === 'C' && arr[2] > 1e9 && _gpsZi(arr[2]) !== z) return; W[`gps/zi/${z}/${k}/e/${cheie}`] = arr; };
     const antet = (k, v) => ({ n: v.n || 0, p: v.p || '', t: v.t || 0, tl: v.tl || 0, d: v.dd || v.dn || '', ies: v.ies || 0, intr: v.intr || 0, km: Math.round(v.km || 0), ul: v.ts || 0, ln: v.ln || {}, lt: v.lt || {}, nc: v.nc || 0 });   // [16.90] + lt
     const minut = new Date(Date.now()).getUTCMinutes(), laCinci = minut % 5 === 0;
     let vazute = 0;
@@ -5155,9 +5157,9 @@ async function _gpsMinut(env) {
         // [18.1] la fel la capătul unde a ajuns deviat, dacă depoul de acolo nu e al lui (altfel apărea „Intră în Depoul Militari”)
         const dc = v.dv && v.dv.c, laCap = !!((v.c && Math.hypot(v.cx - x, v.cy - y) <= 150) || (dc && dz !== (v.dd || v.dn) && Math.hypot(dc[4] - x, dc[5] - y) <= 150));
         if (o.ts - v.off >= 90 && (dz || o.ts - v.off >= 600) && (!laCap || o.ts - v.off >= 1800)) {
-          if (v.c) { v.cev[2] = Math.max(v.ca, Math.min(v.cd, v.off)); ev(z, k, v.ca.toString(36) + 'C', v.cev); v.c = ''; }   // [16.80] a plecat de la capăt când a intrat în depou
+          if (v.c) { v.cev[2] = Math.max(v.ca, Math.min(v.cd, v.off)); ev(_gpsZi(v.ca), k, v.ca.toString(36) + 'C', v.cev); v.c = ''; }   // [16.80] a plecat de la capăt când a intrat în depou
           v.s = 'D'; v.dn = dz || v.dn || ''; v.intr = v.off; if (!v.dd) v.dd = v.dn; v.dx = Math.round(x); v.dy = Math.round(y); v.pi = 0;
-          ev(z, k, v.off.toString(36) + 'R', ['R', v.off, v.dn, v.og ? 1 : 0, Math.round((v.km || 0) / 100)]);   // [16.75] + km adunați
+          ev(_gpsZi(v.off), k, v.off.toString(36) + 'R', ['R', v.off, v.dn, v.og ? 1 : 0, Math.round((v.km || 0) / 100)]);   // [16.75] + km adunați
           v.off = 0; v.og = 0; W[`gps/zi/${z}/${k}/h`] = 0;                               // rezumatul se rescrie mai jos
         }
       } else if (pe) { v.off = 0; v.og = 0; }
@@ -5171,7 +5173,7 @@ async function _gpsMinut(env) {
         if (!Lc && !v.c) for (const R of Object.values(F)) for (const c of R.cap) { const d = Math.hypot(c.x - x, c.y - y); if (d <= 150 && (!T || d < T.d)) { T = { ...c, d }; LT = R; } }
         if (T && v.c && v.c !== T.k && Math.hypot(v.cx - T.x, v.cy - T.y) < 300) T = { ...T, k: v.c };   // același capăt, altă linie: stă tot acolo
         if (T && v.c !== T.k) {
-          if (v.c) { v.cev[2] = v.cd; ev(z, k, v.ca.toString(36) + 'C', v.cev); }
+          if (v.c) { v.cev[2] = v.cd; ev(_gpsZi(v.ca), k, v.ca.toString(36) + 'C', v.cev); }
           let dur = 0, km10 = 0;
           if (v.pk && v.pk !== T.k && v.pt && o.ts - v.pt < 3 * 3600) { dur = Math.round((o.ts - v.pt) / 60); km10 = Math.round(((v.km || 0) - (v.pkm || 0) + T.d) / 100); v.nc = (v.nc || 0) + 1; }   // km de la capăt la capăt
           Object.assign(v, { c: T.k, cx: Math.round(T.x), cy: Math.round(T.y), ca: o.ts, cd: o.ts, cev: ['C', o.ts, 0, T.n, LT.n, dur, km10, Math.round(((v.km || 0) + T.d) / 100)] });   // [16.75] + km adunați la sosire
@@ -5182,7 +5184,7 @@ async function _gpsMinut(env) {
           // „rămasă în urmă” (sursele amestecate) nu mai face o plecare și o sosire nouă la același capăt.
           if (!v.cp && Math.hypot(v.cx - x, v.cy - y) < 600) v.cp = o.ts;
           else {
-            v.cev[2] = v.cd; ev(z, k, v.ca.toString(36) + 'C', v.cev);
+            v.cev[2] = v.cd; ev(_gpsZi(v.ca), k, v.ca.toString(36) + 'C', v.cev);
             Object.assign(v, { pk: v.c, pt: v.cd, pkm: Math.round((v.km || 0) - Math.hypot(v.cx - x, v.cy - y)), c: '', cp: 0 });
           }
         }
@@ -5428,7 +5430,9 @@ function _gpsFaraIesire(E, h, zi){
   // [16.96] intrarea în depou de aseară (scrisă abia dimineață, când GPS-ul a pornit iar în depou) și golul de peste noapte
   // nu țin de ziua asta: ieșeau „intrat în depou 23:53” și „23:53 – 04:10 fără semnal”. Golul de noapte spune însă când a pornit GPS-ul.
   let vazut = 0;
-  if(zi) while(E.length && (E[0][0] === 'R' || E[0][0] === 'G') && ziDe(E[0][1]) < zi){ if(E[0][0] === 'G' && E[0][2] > 1e9) vazut = E[0][2]; E = E.slice(1); }
+  // [18.7] la fel sosirea la capăt de aseară (3801 pe 23.12: Ghencea 23:35, scrisă dimineață în foaia nouă): ieșirea se punea la 23:35, ziua avea
+  // −253 km, iar tura de dimineață nu se mai căuta deloc. Capătul de unde a plecat abia azi (după ora 3) rămâne.
+  if(zi) while(E.length && (E[0][0] === 'R' || E[0][0] === 'G' || (E[0][0] === 'C' && !(E[0][2] > 1e9 && ziDe(E[0][2]) >= zi))) && ziDe(E[0][1]) < zi){ if(E[0][0] === 'G' && E[0][2] > 1e9) vazut = E[0][2]; E = E.slice(1); }
   const p0 = E.findIndex(e => e[0] !== 'G');
   // [18.3] ieșirea scrisă cu ore înainte de primul capăt, deși n-a mers aproape nimic (208 pe 23.12: „iese 00:09”, primul capăt la 04:47, 7,9 km):
   // stătea în depou, pe o linie de garare de lângă șine. Ora ieșirii se socotește înapoi de la primul capăt, cu ~4 min pe km (aproximativă).
