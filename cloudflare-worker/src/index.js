@@ -5561,7 +5561,7 @@ function _gpsAlocZi(zi){
       const l1 = E[j] && E[j][0] === 'C' && E[j][4] ? String(E[j][4]) : '';
       const lin = new Set(t.ln); if(l1 && !t.ln.length) lin.add(l1);   // liniile zilei (fără ele: linia primului capăt) · [16.90] linia primului capăt nu mai adaugă o linie (1 ↔ 10)
       // [16.95] ce a făcut tramvaiul după ieșire: intrările în depou (până la următoarea ieșire) și ultima poziție
-      const Rm = [], Cm = []; for(let q = i + 1; q < E.length && E[q][0] !== 'I'; q++){ if(E[q][0] === 'R') Rm.push(_gpsMin(E[q][1])); else if(E[q][0] === 'C') Cm.push([_gpsCapN(E[q][3]), _gpsMin(E[q][1]), _gpsMin(E[q][2] > 1e9 ? E[q][2] : E[q][1])]); }
+      const Rm = [], Cm = []; for(let q = i + 1; q < E.length && E[q][0] !== 'I'; q++){ if(E[q][0] === 'R') Rm.push(_gpsMin(E[q][1])); else if(E[q][0] === 'C') Cm.push([_gpsCapN(E[q][3]), _gpsMin(E[q][1]), _gpsMin(E[q][2] > 1e9 ? E[q][2] : E[q][1]), String(E[q][4] || '')]); }
       const In = E.slice(i + 1).find(q => q[0] === 'I'), Rs = Rm.filter(m => !(In && _gpsMin(In[1]) - m <= 60));   // [18.3] fără intrările scurte (sub o oră, apoi iese iar): 4016 pe 23.12, 07:49 – 08:29
       const ulE = E.length ? E[E.length - 1] : null, ul = ulE ? _gpsMin(ulE[2] > 1e9 ? ulE[2] : ulE[1]) : 0;
       X.push({ k: pl + '|' + e[1], em: _gpsMin(e[1]), ap: !!e[3], Rm, Rs, Cm, ul: Math.max(ul, t.ul ? _gpsMin(t.ul) : 0), dep: t.dep, lin, l: l1 && (t.ln.includes(l1) || !t.ln.length) ? l1 : (t.ln[0] || l1) });   // [16.95] ap: ora ieșirii e aproximativă (văzut abia pe linie, după ieșire)
@@ -5841,6 +5841,28 @@ function _gpsAlocZi(zi){
     if(are) luate.delete(are.x.dep + '|' + are.x.k + '|' + are.n);
     const c = Math.abs(d - 8) * 0.5; m.set(ex.k, u.b); cost.set(ex.k, c); luate.set(u.tk, c);
   }
+  // [19.8] VAGONUL IEȘIT ÎN LOCUL ALTUIA — un vagon iese după-amiaza, în mijlocul schimbului 2, și nu se potrivește cu ora niciunei ture
+  // (327 pe 23.12: dimineața 19/5, seara pe linia 1, în locul vagonului de pe 6/1). Primește tura vagonului care tocmai a intrat în depou înainte de
+  // sfârșitul schimbului (același depou, aceeași linie). Dacă acela n-avea tură, ia tura rămasă fără vagon, numai când e una singură. Două variante = nu se ghicește.
+  {
+    const are = ex => m.has(ex.k) && cost.get(ex.k) <= 12, dupa = ex => { const n = {}; for(const c of ex.Cm) if(c[3]) n[c[3]] = (n[c[3]] || 0) + 1; return (Object.entries(n).sort((a, b) => b[1] - a[1])[0] || [''])[0]; };   // linia pe care merge după ieșire
+    const intrat = (ex, t) => (ex.Rs || []).some(r => r >= t - 150 && r <= t + 45);
+    // intrarea prea devreme în depou îi scumpise tura (sfarsit): aici tocmai ea arată că a fost înlocuit, deci nu se pune la socoteală
+    const avea = q => { const b = m.get(q.k); return !!b && cost.get(q.k) - (b.n === 1 ? sfarsit(q, { x: b.x, n: 1, b }) : 0) <= 12; };
+    const alSau = q => { const b = m.get(q.k); return b.n === 2 || (b.x.s2 && !b.x.s2.d) ? b.x : null; };   // tura pe care o avea după-amiaza
+    const rest = X.filter(ex => ex.dep !== '_' && !are(ex)).map(ex => [ex, dupa(ex)]).filter(q => q[1]), P = [];
+    for(const [ex, l] of rest){
+      if(ex.em < 660) continue;
+      const bun = x => { if(!x || !x.s2 || x.lin !== l || x.dep !== ex.dep) return false; const a = _gpsHM(x.s2.i), r = _gpsHM(x.s2.r); return a != null && r != null && ex.em >= a - 20 && ex.em <= r - 60; };
+      const V = X.filter(q => q !== ex && q.dep === ex.dep && avea(q) && intrat(q, ex.em) && bun(alSau(q)) && q.Rs.every(r => r < _gpsHM(alSau(q).s2.r) - 60));
+      if(V.length){ if(V.length === 1) P.push([ex, alSau(V[0])]); continue; }
+      // cel intrat în depou n-avea tură: tura rămasă fără vagon
+      if(rest.filter(q => q[0] !== ex && q[0].dep === ex.dep && q[1] === l && intrat(q[0], ex.em)).length !== 1) continue;
+      const L = T.filter(x => bun(x) && !X.some(q => are(q) && (b => b.x === x && (b.n === 2 || !x.s2.d))(m.get(q.k))));
+      if(L.length === 1) P.push([ex, L[0]]);
+    }
+    for(const [ex, x] of P){ if(P.some(q => q[0] !== ex && q[1] === x)) continue; m.set(ex.k, { x, n: 2, r: _gpsHM(x.s2.r), c: x.s2.c || '' }); cost.set(ex.k, 11); }
+  }
   if(T.length) A[zi] = { D, m, c: cost };   // indicatorii încă neîncărcați: încercăm iar data viitoare
   return m;
 }
@@ -5887,7 +5909,9 @@ function _gpsSchimburi(t){
       out[pl] = { nr: String(nr(pl, (x && x.h) || {}) || ''), dep: t.dep, tdep: b.x.dep, lin: b.x.lin, tur: b.x.k,
         s: S.map(y => { const o = b.x['s' + y.sch] || {}; return [y.sch, o.i || '', o.r || '']; }) };
       // [17.6] linia turei e cea sigură, văzută azi la TPBI (minute adunate în lt): Mers live o crede și când STB îl dă pe altă linie (417 pe 41)
-      { const lt = Object.entries((x && x.h && x.h.lt) || {}).sort((a, b) => b[1] - a[1])[0]; if (lt && lt[0] === 'l' + b.x.lin && lt[1] >= 30) out[pl].ls = 1; }
+      { const lt = Object.entries((x && x.h && x.h.lt) || {}).sort((a, b) => b[1] - a[1])[0]; if (lt && lt[0] === 'l' + b.x.lin && lt[1] >= 30) out[pl].ls = 1;
+        // [19.8] mutat pe altă linie peste zi: cele mai multe minute sunt ale turei de dimineață (327 pe 23.12: 19/5, apoi 6/1; STB îl dădea pe 11)
+        else if (lt && Number(x.h.lt['l' + b.x.lin]) >= 30 && [...M].some(([q, y]) => q !== k && q.startsWith(pl + '|') && 'l' + y.x.lin === lt[0])) out[pl].ls = 1; }
       // [17.3] tura s-a terminat: a plecat de la capătul unde se încheie, între 40 min înainte și 15 min după ora de sfârșit
       // (altă cursă nu mai încape; dacă pleacă de la capăt mult după, încă lucrează și tura e greșită: 3896 pe 22.12)
       const U = S[S.length - 1], c = t.E.filter(e => e[0] === 'C' && e[1] >= I[1]).pop();
