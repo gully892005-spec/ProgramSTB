@@ -17885,7 +17885,7 @@ function getDD(s, an, luna, zi){
 
   // [19.4] parc de sărbătoare: turul nu circulă în ziua asta → fără ore, cu mesajul lui
   if(an && luna && zi && _parcNuCircula(s, an, luna, zi)){
-    try{ const _alt=_ddAltDepou(s.r, true, `${an}-${String(luna).padStart(2,'0')}-${String(zi).padStart(2,'0')}`); if(_alt) return {dd:_alt.dd, fromSnap:false, altDepou:_alt.dep}; }catch(e){}
+    // același număr de tur poate circula în weekend la ALT depou (ex. 5/1): nu e turul lui, deci nu-i luăm orele
     const g={i:'',r:'',c:''};
     return {dd:{s1:g, s2:Object.assign({d:false},g), linie:(dd&&dd.linie)||((db.zl||{})[s.r]||{}).linie||String(s.r).split('/')[1], _faraOre:true}, fromSnap:true, faraOre:true, parcNu:true};
   }
