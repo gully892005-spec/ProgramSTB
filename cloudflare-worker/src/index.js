@@ -5670,7 +5670,7 @@ function _gpsAlocZi(zi){
     const bun = ex => { const b = m.get(ex.k); return b && b.n === 1 && cost.get(ex.k) <= 12 ? parseInt(b.x.k, 10) || 0 : 0; }, peL = {};
     for(const ex of X) if(ex.em < 660 && ex.Cm.length > 1){ const b = m.get(ex.k), l = b && cost.get(ex.k) <= 12 ? (b.n === 1 ? b.x.lin : '') : ex.l; if(l) (peL[l] = peL[l] || []).push(ex); }
     for(const [lin, LX] of Object.entries(peL)){
-      const TL = U.filter(u => u.n === 1 && u.x.lin === lin); if(LX.length < 8 || !LX.some(ex => ex.ap)) continue;
+      const TL = U.filter(u => u.n === 1 && u.x.lin === lin); if(LX.length < 8) continue;
       const nc = {}, dur = []; for(const ex of LX) ex.Cm.forEach((c, i) => { nc[c[0]] = (nc[c[0]] || 0) + 1; const u = ex.Cm[i + 1]; if(u && u[0] !== c[0] && u[1] > c[2]) dur.push(u[1] - c[2]); });
       const K = Object.keys(nc).sort((a, b) => nc[b] - nc[a]).slice(0, 2); if(K.length < 2 || dur.length < 5) continue;
       dur.sort((a, b) => a - b); const jum = dur[dur.length >> 1] || 60, ulL = Math.max(...LX.map(ex => ex.ul)), vot = new Map(), inele = [], vechi = [], mx = Math.max(0, ...TL.map(u => parseInt(u.x.k, 10) || 0)), dist = (a, b) => ((b - a) % mx + mx) % mx;
@@ -5679,6 +5679,29 @@ function _gpsAlocZi(zi){
         if(P.length >= 8) inele.push(P.sort((a, b) => b[0] - a[0]).map(q => q[1]));
       }
       if(inele.length < 2) continue;
+      // [18.9] doi vecini din același depou, ieșiți la câteva minute unul de altul, inversați: ora ieșirii nu-i deosebește, rândul da
+      // (41 pe 23.12: pe linie 4 · 3802 · 3820 · 3805 · 3812 …, iar după oră 3820 primise 8 și 3812 primise 6; turele pornesc la 6 minute una de alta)
+      for(let pas = 0; pas < 6; pas++){
+        let best = null;
+        for(const x of LX) for(const y of LX){                                      // x: tura mai mare, dar merge ÎNAINTEA lui y
+          if(x === y || x.dep !== y.dep || x.dep === '_' || x.ap || y.ap) continue;
+          const qx = bun(x), qy = bun(y); if(!qx || !qy || qx <= qy || qx - qy > 6) continue;   // pe inel, după ultima tură vine iar prima (20 înaintea lui 2 e bine)
+          const bx = m.get(x.k), by = m.get(y.k); if(bx.x.dep !== by.x.dep || Math.abs(_gpsHM(bx.x.s1.i) - _gpsHM(by.x.s1.i)) > 12 || Math.abs(x.em - y.em) > 6) continue;
+          let n = 0, inv = 0;
+          for(const I0 of inele){
+            const I = I0.filter(ex => ex.dep === x.dep), N = I.length, i = I.indexOf(x), j = I.indexOf(y); if(i < 0 || j < 0 || N < 6) continue; n++;
+            const d = (j - i + N) % N; if(d > 4 || d * 2 >= N) continue;
+            let ok = true; for(let z = 1; z < d; z++){ const q = bun(I[(i + z) % N]); if(q && !I[(i + z) % N].ap && (q <= qy || q >= qx)) ok = false; }   // între ei doar ture dintre ale lor (sau neștiute)
+            if(ok) inv++;
+          }
+          if(n < 3 || inv < n) continue;
+          const sf = (e, b) => sfarsit(e, { x: b.x, n: 1, b }); if(sf(x, by) + sf(y, bx) > sf(x, bx) + sf(y, by) || Math.max(sf(x, by), sf(y, bx)) >= 8) continue;   // ora schimbului are ultimul cuvânt
+          if(!best || qx - qy > best.d) best = { d: qx - qy, x, y, bx, by };
+        }
+        if(!best) break;
+        const cx = cost.get(best.x.k), cy = cost.get(best.y.k), tk = b => b.x.dep + '|' + b.x.k + '|1';
+        m.set(best.x.k, best.by); m.set(best.y.k, best.bx); luate.set(tk(best.by), cx); luate.set(tk(best.bx), cy);
+      }
       // [18.8] întâi între vagoanele cu ora SIGURĂ, pe rândul depoului lor: câte vagoane cu ora aproximativă sunt între două sigure, atâtea ture lipsesc
       // între ele → se pun strict la rând, chiar dacă după oră primiseră altă tură (41 pe 23.12: între 4 și 12 erau șase vagoane și turele 5 6 7 8 10 11).
       const fix = new Set(), sig = ex => ex.ap && !fix.has(ex) ? 0 : bun(ex), pd = new Map();
