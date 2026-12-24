@@ -5251,6 +5251,7 @@ async function _gpsMinut(env) {
       }
       Object.assign(v, { la: o.la, lo: o.lo, ts: o.ts, km: Math.round(v.km || 0) });   // starea se scrie la fiecare minut: o ținem mică
       if (!v.pi) delete v.pm;   // [18.3]
+      if (v.s === 'D' && dS > 50 && dS <= 250) v.lg = 1; else delete v.lg;   // [19.9] stă în depou, dar aproape de șine (140 pe 24.12: Depoul Victoria, 154 m de linia 1)
       for (const q of ['off', 'og', 'sj', 'pk', 'pt', 'pkm', 'c', 'dd', 'dn', 'ies', 'intr', 'nc']) if (!v[q]) delete v[q];
       if (!v.c) { delete v.cx; delete v.cy; delete v.ca; delete v.cd; delete v.cev; }
       if (W[`gps/zi/${z}/${k}/h`] === 0 || (laCinci && (v.s === 'L' || v.intr))) W[`gps/zi/${z}/${k}/h`] = antet(k, v);
@@ -5271,6 +5272,7 @@ async function _gpsMinut(env) {
       W['gps/retrag'] = Object.keys(rg).length ? { t: Date.now(), v: rg } : null; }
     // [19.7] sensul văzut din mers, pe scurt: { "68_1": "B02831 B15541 …" }
     { const sn = {}; for (const [k, v] of Object.entries(S.v)) if (Array.isArray(v.sn) && v.sn[2] && v.ts > acumS - 600) { const q = v.sn[0] + '_' + v.sn[1]; sn[q] = (sn[q] ? sn[q] + ' ' : '') + k; }
+      { const dp = Object.entries(S.v).filter(([, v]) => v.lg && v.s === 'D' && v.ts > acumS - 900).map(q => q[0]); if (dp.length) sn.dep = dp.join(' '); }   // [19.9] în depou, lângă șine: nu se arată pe linie
       W['gps/sens'] = Object.keys(sn).length ? { t: Date.now(), v: sn } : null; }
     S.t = Date.now(); S.start = S.start || S.t;
     W['gps/meta'] = { t: S.t, start: S.start, n: vazute, tram: Object.keys(S.v).length, ms: Date.now() - t0, er: null };
@@ -6410,6 +6412,8 @@ async function mersLive(url, env) {
   // [19.7] sensul: întâi cel văzut din mers (sm = 1), apoi al cursei de la TPBI, abia la urmă cel dat de STB (rămâne uneori al cursei trecute)
   if (TRAM_RID.has(rt)) {
     const sens = await _sensIa(env, rt).catch(() => new Map());
+    const dep = new Set(String(_sensMem.v.dep || '').split(' '));   // [19.9] intrate în depou
+    for (let i = lista.length - 1; i >= 0; i--) if (dep.has(_plNorm(lista[i].n))) lista.splice(i, 1);
     for (const y of lista) {
       const s = sens.get(_plNorm(y.n)), c = /_([01])_\d+$/.exec(y.cu || '');
       if (s != null) { y.d = s; y.sm = 1; } else if (c) y.d = Number(c[1]);
