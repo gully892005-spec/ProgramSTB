@@ -13051,11 +13051,12 @@ const _GPS_CAPLOC = { suramare: [44.4012, 26.0982], zetarilor: [44.3862, 26.0780
   piatapresei: [44.4759, 26.0717], piataunirii: [44.4266, 26.1002], faur: [44.4266, 26.1792], depoulmilitari: [44.4297, 25.9793], cfrprogresul: [44.3691, 26.0887], romprim: [44.3840, 26.1457], bdbanumanta: [44.4526, 26.0741],
   depoulalexandria: [44.3992, 26.0469], pantelimon: [44.4403, 26.1833], aeroportbaneasa: [44.4951, 26.0807], mezes: [44.4850, 26.0232], depoulbucurestiinoi: [44.4775, 26.0451] };
 const _GPS_FARA_ACCES = { colentina: ['pantelimon'], victoria: ['aeroportbaneasa'], dudesti: ['cfrprogresul', 'zetarilor'] };   // din depoul ăsta nu se iese direct la capătul ăsta (spus de autor) · [20.2] Dudești, linia 7: doar la Unirii · [20.2] linia 4: doar la Șura Mare
+const _GPS_FARA_RETR = { dudesti: ['cfrprogresul', 'zetarilor'] };   // [20.2] nici retragerea nu se face direct de la capătul ăsta (spus de autor): 7 se retrage de la Unirii, 4 de la Șura Mare
 const _GPS_ALTA_LINIE = { militari: ['32'], dudesti: ['11', '23'] };   // linia nu e a depoului: nici ieșire, nici retragere (32 e doar la Alexandria, spus de autor) · [20.2] 11 și 23 nu sunt la Dudești
 const _gpsCapKey = c => String(c || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
 const _gpsDrept = (a, b) => a && b ? Math.hypot((a[0] - b[0]) * 111130, (a[1] - b[1]) * 79480) : 0;   // metri în linie dreaptă (0 = nu știm)
 function _gpsAccSePoate(dep, cap, min, km, ret){   // se poate drumul ăsta?
-  const k = _gpsCapKey(cap); if(!ret && (_GPS_FARA_ACCES[dep] || []).includes(k)) return false;
+  const k = _gpsCapKey(cap); if(((ret ? _GPS_FARA_RETR : _GPS_FARA_ACCES)[dep] || []).includes(k)) return false;
   const dr = _gpsDrept(_GPS_LOC[dep], _GPS_CAPLOC[k]), d = dr - 1000;   // 1 km îngăduință: poziția depoului nu e exactă
   // [20.1] peste 24 km/h în medie, în linie dreaptă, de la poartă la capăt: ora ieșirii a fost prinsă târziu (Victoria → Banu Manta, „cel mai rapid 3 min”;
   // pe toate celelalte trasee, cel mai rapid drum are cel mult ~20 km/h)
