@@ -4807,6 +4807,7 @@ async function _liveLinie(rt) {
 // Ziua de lucru începe la 03:00 (cursa de la 00:20 ține de ziua de dinainte). Se păstrează 60 de zile.
 // ══════════════════════════════════════════════════════════════
 const GPS_ZILE = 60;
+const GPS_IESIT_S = 90 * 60;   // [20.4] cât timp după ieșire mai spunem că „vine din depou” (cel mai lung drum: Militari → Romprim, ~70 min)
 const GPS_GX = 79480, GPS_GY = 111130;   // metri pe grad (lon, lat) la București
 // [16.73] depourile cu stație „Depoul …” în live.json; celelalte se învață noaptea (unde dorm tramvaiele)
 const GPS_DEP_ANCORE = [['alexandria', 44.3991, 26.0466], ['budesti', 44.4774, 26.0451], ['dudesti', 44.4217, 26.1315], ['militari', 44.4296, 25.9784]];
@@ -5189,6 +5190,7 @@ async function _gpsMinut(env) {
           if (plecat) {
             const dn = _gpsDepou(S, v.la, v.lo) || v.dn || '', ti = v.pi;
             v.s = 'L'; v.off = 0; if (!v.ies) v.ies = ti; if (!v.dd) v.dd = dn;
+            v.ex = ti; v.xd = dn;   // [20.4] ieșirea de acum, pentru „vine din depou” (Mers live)
             ev(z, k, ti.toString(36) + 'I', ['I', ti, dn, v.pg ? 1 : 0, Math.round(Math.min(v.km || 0, v.pq != null ? v.pq : 1e9) / 100)]);   // 1 = ora e aproximativă (fără semnal înainte) · [16.75] km de la începutul zilei (×100 m)
             v.pi = 0; v.pg = 0;
           }
@@ -5275,6 +5277,7 @@ async function _gpsMinut(env) {
       Object.assign(v, { la: o.la, lo: o.lo, ts: o.ts, km: Math.round(v.km || 0) });   // starea se scrie la fiecare minut: o ținem mică
       if (!v.pi) { delete v.pm; delete v.pq; }   // [18.3] · [20.1]
       if (v.s !== 'L') delete v.cq;   // [20.0]
+      if (v.ex && (v.s !== 'L' || o.ts - v.ex > GPS_IESIT_S)) { delete v.ex; delete v.xd; }   // [20.4]
       if (v.s === 'D' && dS > 50 && dS <= 250) v.lg = 1; else delete v.lg;   // [19.9] stă în depou, dar aproape de șine (140 pe 24.12: Depoul Victoria, 154 m de linia 1)
       for (const q of ['off', 'og', 'sj', 'pk', 'pt', 'pkm', 'c', 'dd', 'dn', 'ies', 'intr', 'nc']) if (!v[q]) delete v[q];
       if (!v.c) { delete v.cx; delete v.cy; delete v.ca; delete v.cd; delete v.cev; }
@@ -5294,6 +5297,9 @@ async function _gpsMinut(env) {
     // [17.3] cine se retrage acum: { înmatriculare: [1 sigur / 2 doar se apropie de depou / 3 ieșit de pe linie, depoul, linia, numărul] }
     { const rg = {}; for (const [k, v] of Object.entries(S.v)) if (v.s === 'L' && v.ts > acumS - 600 && (v.rt || v.ra || v.ro != null)) rg[k] = [v.rt ? 1 : v.ra ? 2 : 3, v.dd || v.dn || '', String((v.hl || [])[0] || ''), v.t || v.tl || v.n || 0, v.pt || 0, v.pn || ''];   // [19.7] + plecarea de la capăt
       W['gps/retrag'] = Object.keys(rg).length ? { t: Date.now(), v: rg } : null; }
+    // [20.4] cine a ieșit de curând din depou: { înmatriculare: [ora ieșirii, depoul, lat, lon, ora poziției, numărul] } — Mers live arată cine vine spre linie
+    { const ie = {}; for (const [k, v] of Object.entries(S.v)) if (v.s === 'L' && v.ex && acumS - v.ex <= GPS_IESIT_S && v.ts > acumS - 600 && isFinite(v.la) && isFinite(v.lo)) ie[k] = [v.ex, v.xd || '', Math.round(v.la * 1e5) / 1e5, Math.round(v.lo * 1e5) / 1e5, v.ts, v.t || v.tl || v.n || 0];
+      W['gps/iesiri'] = Object.keys(ie).length ? { t: Date.now(), v: ie } : null; }
     // [19.7] sensul văzut din mers, pe scurt: { "68_1": "B02831 B15541 …" }
     { const sn = {}; for (const [k, v] of Object.entries(S.v)) if (Array.isArray(v.sn) && v.sn[2] && v.ts > acumS - 600) { const q = v.sn[0] + '_' + v.sn[1]; sn[q] = (sn[q] ? sn[q] + ' ' : '') + k; }
       { const dp = Object.entries(S.v).filter(([, v]) => v.lg && v.s === 'D' && v.ts > acumS - 900).map(q => q[0]); if (dp.length) sn.dep = dp.join(' '); }   // [19.9] în depou, lângă șine: nu se arată pe linie
@@ -5345,7 +5351,7 @@ async function _gpsZiCiteste(env, zi) {
   return { ok: true, zi, zile: lista, meta, dz: dz || [], v: _gpsFaraTrol(v, await _gpsTroleibuze()) };   // [18.2] și din zilele deja scrise
 }
 // ══════════════════════════════════════════════════════════════
-// [17.2] TURELE VAGOANELOR ÎN MERS LIVE — GET /live/ture → { ok, zi, la, v: { înmatriculare: { nr, dep, tdep, lin, tur, s: [[sch, „13:26”, „22:04”]] } }, r: { înmatriculare: [depoul, linia] } — se retrag }
+// [17.2] TURELE VAGOANELOR ÎN MERS LIVE — GET /live/ture → { ok, zi, la, v: { înmatriculare: { nr, dep, tdep, lin, tur, s: [[sch, „13:26”, „22:04”]] } }, r: { înmatriculare: [depoul, linia] } — se retrag, i: { înmatriculare: [ora ieșirii, depoul, lat, lon, ora poziției, numărul] } — [20.4] ieșite de curând din depou }
 // Public: doar vagonul și tura lui de acum (schimburile cu orele din indicatori). Fără istoricul zilei și fără numere de serviciu.
 // Tura se deduce din ieșirile din depou ale zilei (gps/zi/<zi>) și din indicatori, cu ACELAȘI calcul ca „Foi de parcurs” din panou:
 // blocul dintre marcaje e copiat din index.html cu cloudflare-worker/genereaza-ture.py. Se reface la cerere, cel mult o dată la 4 minute
@@ -5981,6 +5987,14 @@ async function _tureRefa(env, zi) {
   await _fbPut(env, 'gps/ture', r).catch(() => {});
   return r;
 }
+// [20.4] vagoanele ieșite de curând din depou, scrise la fiecare citire GPS; ținute 20 s
+let _iesMem = { t: 0, v: {} };
+async function _iesiriIa(env) {
+  if (Date.now() - _iesMem.t < 20e3) return _iesMem.v;
+  const r = await getJSON(urlBroadcast(env, 'gps/iesiri.json')).catch(() => null);
+  _iesMem = { t: Date.now(), v: r && r.v && Date.now() - r.t < 5 * 60e3 ? r.v : {} };
+  return _iesMem.v;
+}
 // [17.3] vagoanele care se retrag, scrise la fiecare citire GPS; ținute 20 s
 let _retMem = { t: 0, v: {} };
 async function _retragIa(env) {
@@ -6024,8 +6038,9 @@ async function tureLive(env) {
   const T = r && r.zi === zi && Date.now() - r.la <= 20 * 60e3 ? r.v || {} : {};
   // [19.7] turele se refac la 4 minute; aici vedem imediat dacă plecarea de la capăt a fost ultima (405 pe 23.12: R apărea abia după ~5 minute)
   for (const [pl, [fel, dep, lin, n, pt, pn]] of Object.entries(await _retragIa(env))) if (fel === 1 || (T[pl] && (T[pl].f || TURE_GPS.gata(T[pl], pt, pn)))) R[pl] = [dep, lin, n || 0];
-  if (!r || r.zi !== zi || Date.now() - r.la > 20 * 60e3) return { status: 200, corp: { ok: false, zi, v: {}, r: R } };   // mai bine fără ture decât cu unele vechi
-  return { status: 200, corp: { ok: true, zi, la: r.la, v: T, r: R } };
+  const I = await _iesiriIa(env);   // [20.4]
+  if (!r || r.zi !== zi || Date.now() - r.la > 20 * 60e3) return { status: 200, corp: { ok: false, zi, v: {}, r: R, i: I } };   // mai bine fără ture decât cu unele vechi
+  return { status: 200, corp: { ok: true, zi, la: r.la, v: T, r: R, i: I } };
 }
 // ══════════════════════════════════════════════════════════════
 // [13.0] ORARUL OFICIAL (GTFS static TPBI) → „+3 / −2” lângă fiecare tramvai în Mers live.
