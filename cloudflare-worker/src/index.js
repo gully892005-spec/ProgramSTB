@@ -5624,7 +5624,10 @@ function _gpsAlocZi(zi){
     // [17.4] nu mai așteptăm o oră când se vede deja că tura nu se potrivește (3865 / 3896 pe 22.12):
     // tura care intră în depou, dar tramvaiul pleacă în altă cursă după ora intrării; tura care merge mai departe, dar tramvaiul a intrat în depou
     if(inDep && !R.length && (ex.Cm || []).some(c => c[2] > r + 20)) return 25;
-    if(!inDep && ex.Int && ex.Int[0] < r - 75 && ex.Int[1] < r + 60) return 0;   // [20.5] intrat în mijlocul schimbului și întors pe aceeași linie: nu și-a pierdut tura
+    // [20.5] intrat în timpul turei și întors pe aceeași linie: nu și-a pierdut tura · [20.6] doar dacă intrarea nu e chiar sfârșitul unei ture care se termină
+    // în depou (3897 pe 24.12: 5/11, până la 11:24), dar și la intrările din schimbul 2 (244: 7/11)
+    if(!inDep && ex.Int){ const r2 = _gpsHM(u.x.s2.r); if(ex.gata == null) ex.gata = U.some(q => q.n === 1 && q.x.lin === u.x.lin && (!q.x.s2 || q.x.s2.d) && _gpsTuraDin(ex.dep, q.x.dep, q.x.lin) && Math.abs(q.st - ex.em) <= 35 && ex.Int[0] - q.b.r >= -15 && ex.Int[0] - q.b.r <= 35);
+      if(!ex.gata && r2 != null && ex.Int[1] < r2 - 60) return 0; }
     if(!inDep){ const r2 = _gpsHM(u.x.s2.r); if(r2 != null && ex.Rs.some(m => m < r2 - 60)) return 10; }
     if(ex.ul < r + 60) return 0;
     if(inDep){ const q = R.filter(m => m >= r - 45 && m <= r + 60); if(q.length) return Math.min(...q.map(m => Math.min(6, Math.abs(m - r - 12) * 0.3)));   // cât de aproape de ora de sfârșit (retragerea ține până la ~1 oră)
@@ -5890,6 +5893,43 @@ function _gpsAlocZi(zi){
     if(are) luate.delete(are.x.dep + '|' + are.x.k + '|' + are.n);
     const c = Math.abs(d - 8) * 0.5; m.set(ex.k, u.b); cost.set(ex.k, c); luate.set(u.tk, c);
   }
+  // [20.5] VAGONUL ÎNTORS PE TURA LUI — a intrat în depou în timpul turei și a ieșit iar pe aceeași linie, înainte să se termine (140 pe 24.12: tura 14/1,
+  // intrat la 10:13 în Depoul Victoria, apoi iar pe linia 1, fără tură). Își ia tura înapoi, dacă între timp n-a luat-o alt vagon.
+  // [20.6] se face întâi (altfel primea tura altuia, 19.8), iar la urmă încă o dată, pentru cei la care nu era clar dacă au fost înlocuiți
+  const intors = intai => {
+    const are = ex => m.has(ex.k) && cost.get(ex.k) <= 12, pl = ex => ex.k.split('|')[0], P = [];
+    const avea = q => { const b = m.get(q.k); return !!b && cost.get(q.k) - (b.n === 1 ? sfarsit(q, { x: b.x, n: 1, b }) : 0) <= 12; };   // intrarea în depou îi scumpise tura (ca la 19.8)
+    // [20.6] INVERSATE — vagonul întors (244 pe 24.12: tura 7/11, intrat în depou și ieșit iar) primise schimbul 2 al altei ture (5/11), pentru că ieșise cam la ora ei,
+    // iar vagonul care făcuse 5/11 dimineața (3897) rămânea cu 7/11. Fiecare își ia tura lui de dimineață.
+    // Cât celălalt n-a ieșit încă, se așteaptă până la 15 minute după ora turei; dacă nu mai iese, tura rămâne la cel care a ieșit la ora ei.
+    const dupa = ex => { const n = {}; for(const c of ex.Cm) if(c[3]) n[c[3]] = (n[c[3]] || 0) + 1; return (Object.entries(n).sort((a, b) => b[1] - a[1])[0] || [''])[0]; }, acumM = Math.max(0, ...X.map(q => q.ul));
+    const dimin = ex => X.filter(q => pl(q) === pl(ex) && q.em < ex.em && avea(q) && m.get(q.k).n === 1).sort((a, b) => b.em - a.em)[0];
+    for(const ex of X){
+      const b = are(ex) && m.get(ex.k); if(!b || b.n !== 2 || !b.x.s2.d) continue;
+      const ex0 = dimin(ex), x = ex0 && m.get(ex0.k).x; if(!x || x === b.x || x.lin !== b.x.lin || !x.s2 || x.s2.d) continue;   // tura lui merge mai departe fără intrare în depou
+      const r2 = _gpsHM(x.s2.r), i2 = _gpsHM(b.x.s2.i), l = dupa(ex); if(r2 == null || i2 == null || ex.em > r2 - 60 || (l && l !== x.lin)) continue;
+      const o0 = X.find(q => pl(q) !== pl(ex) && avea(q) && m.get(q.k).n === 1 && m.get(q.k).x === b.x); if(!o0) continue;   // cine a făcut dimineața tura primită
+      const oe = X.find(q => pl(q) === pl(o0) && q.em > o0.em && q.em >= i2 - 35 && q.em <= i2 + 45 && [x.lin, ''].includes(dupa(q)));
+      if(oe ? are(oe) && m.get(oe.k).x !== x : acumM > i2 + 15) continue;
+      if(X.some(q => q !== oe && pl(q) !== pl(ex) && are(q) && m.get(q.k).x === x)) continue;   // tura lui o face acum altcineva
+      const i0 = ex.em >= _gpsHM(x.s1.r) - 15 ? 2 : 1, s = i0 === 2 ? x.s2 : x.s1;
+      m.set(ex.k, { x, n: i0, r: _gpsHM(s.r), c: s.c || '' }); cost.set(ex.k, 11); if(cost.get(ex0.k) > 12) cost.set(ex0.k, 11);
+      if(oe){ m.set(oe.k, b); cost.set(oe.k, 8); }
+    }
+    for(const ex of X){
+      if(are(ex)) continue;
+      const ex0 = X.filter(q => q !== ex && pl(q) === pl(ex) && q.em < ex.em && avea(q)).sort((a, b) => b.em - a.em)[0]; if(!ex0) continue;
+      const x = m.get(ex0.k).x, r1 = _gpsHM(x.s1.r), cap = x.s2 && !x.s2.d, i0 = m.get(ex0.k).n === 2 || (cap && ex.em >= r1 - 15) ? 2 : 1, s = i0 === 2 ? x.s2 : x.s1;
+      const r = cap || i0 === 2 ? _gpsHM(x.s2.r) : r1; if(r == null || r1 == null || ex.em > r - 60) continue;   // tura e aproape gata: iese pentru altceva
+      const n = {}; for(const c of ex.Cm) if(c[3]) n[c[3]] = (n[c[3]] || 0) + 1;
+      if((Object.entries(n).sort((a, b) => b[1] - a[1])[0] || [''])[0] !== x.lin) continue;   // linia pe care merge după ieșire
+      if(X.some(q => pl(q) !== pl(ex) && are(q) && m.get(q.k).x === x && (m.get(q.k).n === i0 || (m.get(q.k).n === 1 && cap)))) continue;   // altul îi face tura
+      if(intai && X.some(q => pl(q) !== pl(ex) && !are(q) && q.dep === ex.dep && q.em < ex.em && q.em >= Math.min(...(ex0.Rm.length ? ex0.Rm : [ex.em])) && dupa(q) === x.lin && !dimin(q))) continue;   // poate altul a ieșit în locul lui
+      P.push([ex, { x, n: i0, r: _gpsHM(s.r), c: s.c || '' }, ex0]);
+    }
+    for(const [ex, b, ex0] of P){ m.set(ex.k, b); cost.set(ex.k, 11); if(cost.get(ex0.k) > 12) cost.set(ex0.k, 11); }
+  };
+  intors(true);
   // [19.8] VAGONUL IEȘIT ÎN LOCUL ALTUIA — un vagon iese după-amiaza, în mijlocul schimbului 2, și nu se potrivește cu ora niciunei ture
   // (327 pe 23.12: dimineața 19/5, seara pe linia 1, în locul vagonului de pe 6/1). Primește tura vagonului care tocmai a intrat în depou înainte de
   // sfârșitul schimbului (același depou, aceeași linie). Dacă acela n-avea tură, ia tura rămasă fără vagon, numai când e una singură. Două variante = nu se ghicește.
@@ -5912,23 +5952,7 @@ function _gpsAlocZi(zi){
     }
     for(const [ex, x] of P){ if(P.some(q => q[0] !== ex && q[1] === x)) continue; m.set(ex.k, { x, n: 2, r: _gpsHM(x.s2.r), c: x.s2.c || '' }); cost.set(ex.k, 11); }
   }
-  // [20.5] VAGONUL ÎNTORS PE TURA LUI — a intrat în depou în timpul turei și a ieșit iar pe aceeași linie, înainte să se termine (140 pe 24.12: tura 14/1,
-  // intrat la 10:13 în Depoul Victoria, apoi iar pe linia 1, fără tură). Își ia tura înapoi, dacă între timp n-a luat-o alt vagon.
-  {
-    const are = ex => m.has(ex.k) && cost.get(ex.k) <= 12, pl = ex => ex.k.split('|')[0], P = [];
-    const avea = q => { const b = m.get(q.k); return !!b && cost.get(q.k) - (b.n === 1 ? sfarsit(q, { x: b.x, n: 1, b }) : 0) <= 12; };   // intrarea în depou îi scumpise tura (ca la 19.8)
-    for(const ex of X){
-      if(are(ex)) continue;
-      const ex0 = X.filter(q => q !== ex && pl(q) === pl(ex) && q.em < ex.em && avea(q)).sort((a, b) => b.em - a.em)[0]; if(!ex0) continue;
-      const x = m.get(ex0.k).x, r1 = _gpsHM(x.s1.r), cap = x.s2 && !x.s2.d, i0 = m.get(ex0.k).n === 2 || (cap && ex.em >= r1 - 15) ? 2 : 1, s = i0 === 2 ? x.s2 : x.s1;
-      const r = cap || i0 === 2 ? _gpsHM(x.s2.r) : r1; if(r == null || r1 == null || ex.em > r - 60) continue;   // tura e aproape gata: iese pentru altceva
-      const n = {}; for(const c of ex.Cm) if(c[3]) n[c[3]] = (n[c[3]] || 0) + 1;
-      if((Object.entries(n).sort((a, b) => b[1] - a[1])[0] || [''])[0] !== x.lin) continue;   // linia pe care merge după ieșire
-      if(X.some(q => pl(q) !== pl(ex) && are(q) && m.get(q.k).x === x && (m.get(q.k).n === i0 || (m.get(q.k).n === 1 && cap)))) continue;   // altul îi face tura
-      P.push([ex, { x, n: i0, r: _gpsHM(s.r), c: s.c || '' }, ex0]);
-    }
-    for(const [ex, b, ex0] of P){ m.set(ex.k, b); cost.set(ex.k, 11); if(cost.get(ex0.k) > 12) cost.set(ex0.k, 11); }
-  }
+  intors(false);
   if(T.length) A[zi] = { D, m, c: cost };   // indicatorii încă neîncărcați: încercăm iar data viitoare
   return m;
 }
