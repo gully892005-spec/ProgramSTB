@@ -5637,10 +5637,23 @@ function _gpsAlocZi(zi){
       const cost = dp[nX][nU] + Math.abs(B - 8) * 0.6;   // avansul obișnuit (~8 min) contează mai ales când sunt puține tramvaie
       if(!best || cost < best.cost) best = { cost, B, w };
     }
+    const p0 = prop.length;
     for(let i = nX, j = nU; i > 0 || j > 0;){
       const f = best.w[i][j];
       if(f === 1){ const ex = XE[i - 1], u = UT[j - 1], dd = tarz(ex, u.st - ex.em - best.B); prop.push({ ex, u, c: Math.abs(dd) * (dd < 0 ? 1.5 : 1) * ace(ex, u) + pen(ex, u) + sfarsit(ex, u) + alta(ex, u) }); if(u.n === 1 && prop[prop.length - 1].c <= 12) dim.set(ex.k.split('|')[0], u.x.dep + '|' + u.x.k); i--; j--; }
       else if(f === 2) i--; else j--;
+    }
+    // [19.9] ORDINEA INTRĂRILOR — împărțirea merge după ordinea ieșirilor; două vagoane ieșite aproape deodată pot fi ieșite pe dos (3886 și 3887 pe 24.12:
+    // turele 1/10 și 4/10, de la 04:25 și 04:40, care intră în depou la 11:33 și 11:51). Dacă au intrat în depou clar în ordinea cealaltă, își schimbă turele.
+    // Se face înainte de ieșirile de după-amiază, ca și schimbul 2 să pornească de la tura bună.
+    if(jum === 'd'){
+      const L = prop.slice(p0).filter(q => q.u.n === 1 && (!q.u.x.s2 || q.u.x.s2.d) && q.ex.Rs.length), intr = q => q.ex.Rs[q.ex.Rs.length - 1], dif = (q, u) => Math.abs(intr(q) - u.b.r - 12);
+      const V = []; for(const a of L) for(const b of L){
+        if(a.u.st >= b.u.st || a.u.x.dep !== b.u.x.dep || b.u.st - a.u.st > 20 || Math.abs(a.u.b.r - b.u.b.r) < 8) continue;
+        if((intr(a) - intr(b)) * (a.u.b.r - b.u.b.r) >= 0 || Math.abs(intr(a) - intr(b)) < 8 || dif(a, b.u) > 25 || dif(b, a.u) > 25) continue;
+        const s = dif(a, a.u) + dif(b, b.u) - dif(a, b.u) - dif(b, a.u); if(s >= 15) V.push([s, a, b]);
+      }
+      const F = new Set(); for(const [, a, b] of V.sort((x, y) => y[0] - x[0])){ if(F.has(a) || F.has(b)) continue; F.add(a); F.add(b); [a.u, b.u] = [b.u, a.u]; for(const q of [a, b]) if(q.c <= 12) dim.set(q.ex.k.split('|')[0], q.u.x.dep + '|' + q.u.x.k); }
     }
   }
   // o tură luată din două depouri (Titan din Dudești și din Giurgiu): rămâne la potrivirea mai bună
