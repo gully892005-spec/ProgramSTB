@@ -5217,6 +5217,25 @@ async function _gpsMinut(env) {
         if (Lc) for (const c of Lc.cap) { const d = Math.hypot(c.x - x, c.y - y); if (d <= 180 && (!T || d < T.d)) T = { ...c, d }; }
         if (!Lc && !v.c) for (const R of Object.values(F)) for (const c of R.cap) { const d = Math.hypot(c.x - x, c.y - y); if (d <= 150 && (!T || d < T.d)) { T = { ...c, d }; LT = R; } }
         if (T && v.c && v.c !== T.k && Math.hypot(v.cx - T.x, v.cy - T.y) < 300) T = { ...T, k: v.c };   // același capăt, altă linie: stă tot acolo
+        // [20.0] CAPĂTUL RATAT — STB dă uneori vagonul pe altă linie când iese din depou (121 pe 24.12, tura 6/1: accesul la Banu Manta nu s-a scris, prima
+        // sosire era Romprim). Trecerile pe la capetele altor linii se țin minte; se scriu abia când ajunge la celălalt capăt al aceleiași linii.
+        if (!T && !v.c) {
+          let q = null; for (const R of Object.values(F)) for (const c of R.cap) { const d = Math.hypot(c.x - x, c.y - y); if (d <= 180 && (!q || d < q.d)) q = { x: c.x, y: c.y, d }; }
+          if (q && !_gpsDepou(S, q.y / GPS_GY, q.x / GPS_GX)) {   // capătul de la poarta depoului nu se pune
+            const M = v.cq = Array.isArray(v.cq) ? v.cq : [], u = M.find(m => Math.hypot(m[0] - q.x, m[1] - q.y) < 300), km = Math.round(v.km || 0);
+            if (u && o.ts - u[3] < 1200) { u[3] = o.ts; u[5] = km; } else { if (u) M.splice(M.indexOf(u), 1); M.push([Math.round(q.x), Math.round(q.y), o.ts, o.ts, km, km]); if (M.length > 5) M.shift(); }
+          }
+        }
+        if (T && v.c !== T.k && !v.c && Array.isArray(v.cq) && (!v.pk || v.pk === T.k)) {
+          let g = null; for (const m of v.cq) if (m[3] - m[2] >= 55 && o.ts - m[3] < 3 * 3600 && m[2] > (v.pt || 0) && _gpsZi(m[2]) === z) for (const c of LT.cap) if (c.k !== T.k && Math.hypot(c.x - T.x, c.y - T.y) > 1000 && Math.hypot(m[0] - c.x, m[1] - c.y) < 300 && (!g || m[2] > g.m[2])) g = { m, c };
+          if (g) {
+            const [, , a, l, ka, kl] = g.m, are = !!(v.pk && v.pt && a - v.pt < 3 * 3600);
+            ev(z, k, a.toString(36) + 'C', ['C', a, l, g.c.n, LT.n, are ? Math.round((a - v.pt) / 60) : 0, are ? Math.round((ka - (v.pkm || 0)) / 100) : 0, Math.round(ka / 100)]);
+            if (are) v.nc = (v.nc || 0) + 1;
+            Object.assign(v, { pk: g.c.k, pt: l, pn: g.c.n, pkm: kl });
+          }
+        }
+        if (T) delete v.cq;
         if (T && v.c !== T.k) {
           if (v.c) { v.cev[2] = v.cd; ev(_gpsZi(v.ca), k, v.ca.toString(36) + 'C', v.cev); }
           let dur = 0, km10 = 0;
@@ -5224,6 +5243,7 @@ async function _gpsMinut(env) {
           Object.assign(v, { c: T.k, cx: Math.round(T.x), cy: Math.round(T.y), ca: o.ts, cd: o.ts, cev: ['C', o.ts, 0, T.n, LT.n, dur, km10, Math.round(((v.km || 0) + T.d) / 100)] });   // [16.75] + km adunați la sosire
           ev(z, k, o.ts.toString(36) + 'C', v.cev);
         } else if (T) { v.cd = o.ts; v.cp = 0; }
+        else if (v.c && Math.hypot(v.cx - x, v.cy - y) <= 180) { v.cd = o.ts; v.cp = 0; }   // [20.0] stă tot la capăt, dar STB îl dă pe altă linie: ora plecării merge mai departe
         else if (v.c && Math.hypot(v.cx - x, v.cy - y) > 260) {
           // [16.79] plecarea: văzut departe de capăt de două ori la rând (sau peste 600 m). O singură poziție
           // „rămasă în urmă” (sursele amestecate) nu mai face o plecare și o sosire nouă la același capăt.
@@ -5251,6 +5271,7 @@ async function _gpsMinut(env) {
       }
       Object.assign(v, { la: o.la, lo: o.lo, ts: o.ts, km: Math.round(v.km || 0) });   // starea se scrie la fiecare minut: o ținem mică
       if (!v.pi) delete v.pm;   // [18.3]
+      if (v.s !== 'L') delete v.cq;   // [20.0]
       if (v.s === 'D' && dS > 50 && dS <= 250) v.lg = 1; else delete v.lg;   // [19.9] stă în depou, dar aproape de șine (140 pe 24.12: Depoul Victoria, 154 m de linia 1)
       for (const q of ['off', 'og', 'sj', 'pk', 'pt', 'pkm', 'c', 'dd', 'dn', 'ies', 'intr', 'nc']) if (!v[q]) delete v[q];
       if (!v.c) { delete v.cx; delete v.cy; delete v.ca; delete v.cd; delete v.cev; }
