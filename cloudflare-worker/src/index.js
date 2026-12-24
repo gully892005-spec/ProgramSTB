@@ -5251,6 +5251,7 @@ async function _gpsMinut(env) {
       }
       Object.assign(v, { la: o.la, lo: o.lo, ts: o.ts, km: Math.round(v.km || 0) });   // starea se scrie la fiecare minut: o ținem mică
       if (!v.pi) delete v.pm;   // [18.3]
+      if (v.s === 'D' && dS > 50 && dS <= 250) v.lg = 1; else delete v.lg;   // [19.9] stă în depou, dar aproape de șine (140 pe 24.12: Depoul Victoria, 154 m de linia 1)
       for (const q of ['off', 'og', 'sj', 'pk', 'pt', 'pkm', 'c', 'dd', 'dn', 'ies', 'intr', 'nc']) if (!v[q]) delete v[q];
       if (!v.c) { delete v.cx; delete v.cy; delete v.ca; delete v.cd; delete v.cev; }
       if (W[`gps/zi/${z}/${k}/h`] === 0 || (laCinci && (v.s === 'L' || v.intr))) W[`gps/zi/${z}/${k}/h`] = antet(k, v);
@@ -5271,6 +5272,7 @@ async function _gpsMinut(env) {
       W['gps/retrag'] = Object.keys(rg).length ? { t: Date.now(), v: rg } : null; }
     // [19.7] sensul văzut din mers, pe scurt: { "68_1": "B02831 B15541 …" }
     { const sn = {}; for (const [k, v] of Object.entries(S.v)) if (Array.isArray(v.sn) && v.sn[2] && v.ts > acumS - 600) { const q = v.sn[0] + '_' + v.sn[1]; sn[q] = (sn[q] ? sn[q] + ' ' : '') + k; }
+      { const dp = Object.entries(S.v).filter(([, v]) => v.lg && v.s === 'D' && v.ts > acumS - 900).map(q => q[0]); if (dp.length) sn.dep = dp.join(' '); }   // [19.9] în depou, lângă șine: nu se arată pe linie
       W['gps/sens'] = Object.keys(sn).length ? { t: Date.now(), v: sn } : null; }
     S.t = Date.now(); S.start = S.start || S.t;
     W['gps/meta'] = { t: S.t, start: S.start, n: vazute, tram: Object.keys(S.v).length, ms: Date.now() - t0, er: null };
@@ -5635,10 +5637,23 @@ function _gpsAlocZi(zi){
       const cost = dp[nX][nU] + Math.abs(B - 8) * 0.6;   // avansul obișnuit (~8 min) contează mai ales când sunt puține tramvaie
       if(!best || cost < best.cost) best = { cost, B, w };
     }
+    const p0 = prop.length;
     for(let i = nX, j = nU; i > 0 || j > 0;){
       const f = best.w[i][j];
       if(f === 1){ const ex = XE[i - 1], u = UT[j - 1], dd = tarz(ex, u.st - ex.em - best.B); prop.push({ ex, u, c: Math.abs(dd) * (dd < 0 ? 1.5 : 1) * ace(ex, u) + pen(ex, u) + sfarsit(ex, u) + alta(ex, u) }); if(u.n === 1 && prop[prop.length - 1].c <= 12) dim.set(ex.k.split('|')[0], u.x.dep + '|' + u.x.k); i--; j--; }
       else if(f === 2) i--; else j--;
+    }
+    // [19.9] ORDINEA INTRĂRILOR — împărțirea merge după ordinea ieșirilor; două vagoane ieșite aproape deodată pot fi ieșite pe dos (3886 și 3887 pe 24.12:
+    // turele 1/10 și 4/10, de la 04:25 și 04:40, care intră în depou la 11:33 și 11:51). Dacă au intrat în depou clar în ordinea cealaltă, își schimbă turele.
+    // Se face înainte de ieșirile de după-amiază, ca și schimbul 2 să pornească de la tura bună.
+    if(jum === 'd'){
+      const L = prop.slice(p0).filter(q => q.u.n === 1 && (!q.u.x.s2 || q.u.x.s2.d) && q.ex.Rs.length), intr = q => q.ex.Rs[q.ex.Rs.length - 1], dif = (q, u) => Math.abs(intr(q) - u.b.r - 12);
+      const V = []; for(const a of L) for(const b of L){
+        if(a.u.st >= b.u.st || a.u.x.dep !== b.u.x.dep || b.u.st - a.u.st > 20 || Math.abs(a.u.b.r - b.u.b.r) < 8) continue;
+        if((intr(a) - intr(b)) * (a.u.b.r - b.u.b.r) >= 0 || Math.abs(intr(a) - intr(b)) < 8 || dif(a, b.u) > 25 || dif(b, a.u) > 25) continue;
+        const s = dif(a, a.u) + dif(b, b.u) - dif(a, b.u) - dif(b, a.u); if(s >= 15) V.push([s, a, b]);
+      }
+      const F = new Set(); for(const [, a, b] of V.sort((x, y) => y[0] - x[0])){ if(F.has(a) || F.has(b)) continue; F.add(a); F.add(b); [a.u, b.u] = [b.u, a.u]; for(const q of [a, b]) if(q.c <= 12) dim.set(q.ex.k.split('|')[0], q.u.x.dep + '|' + q.u.x.k); }
     }
   }
   // o tură luată din două depouri (Titan din Dudești și din Giurgiu): rămâne la potrivirea mai bună
@@ -6410,6 +6425,8 @@ async function mersLive(url, env) {
   // [19.7] sensul: întâi cel văzut din mers (sm = 1), apoi al cursei de la TPBI, abia la urmă cel dat de STB (rămâne uneori al cursei trecute)
   if (TRAM_RID.has(rt)) {
     const sens = await _sensIa(env, rt).catch(() => new Map());
+    const dep = new Set(String(_sensMem.v.dep || '').split(' '));   // [19.9] intrate în depou
+    for (let i = lista.length - 1; i >= 0; i--) if (dep.has(_plNorm(lista[i].n))) lista.splice(i, 1);
     for (const y of lista) {
       const s = sens.get(_plNorm(y.n)), c = /_([01])_\d+$/.exec(y.cu || '');
       if (s != null) { y.d = s; y.sm = 1; } else if (c) y.d = Number(c[1]);
