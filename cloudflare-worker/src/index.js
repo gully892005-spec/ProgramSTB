@@ -5168,6 +5168,7 @@ async function _gpsMinut(env) {
       const gol = v.ts && dt >= 6 * 60;
       if (L) _gpsSens(L, rr, v, o.la, o.lo, dt);   // [19.7]
       // km
+      const kmIn = v.km || 0;   // [20.1]
       if (v.ts && (v.s === 'L' || pe) && dt <= 3 * 3600) v.km = (v.km || 0) + _gpsPas(L, rr, v, o.la, o.lo, dt);   // [16.79] doar drumul înainte (nu și „tremuratul” GPS)
       else { v.kd = -1; v.kx = Math.round(x); v.ky = Math.round(y); }
       if (gol && v.s === 'L') ev(z, k, o.ts.toString(36) + 'G', ['G', v.ts, o.ts]);
@@ -5180,13 +5181,15 @@ async function _gpsMinut(env) {
           const dzI = _gpsDepou(S, o.la, o.lo), plecat = !dzI || !v.dx || Math.hypot(x - v.dx, y - v.dy) > 300;
           // [18.3] dacă stă tot unde era de peste 4 minute, sau a tăcut între timp, n-a ieșit încă: ora se ia de la capăt
           // (208 pe 23.12: stătea lângă șine de la 00:09 și a plecat pe la 04:10; ieșirea era scrisă la 00:09)
-          if (!v.pi || gol) { v.pi = o.ts; v.pg = gol ? 1 : 0; v.pm = [Math.round(x), Math.round(y), 0]; }
+          // [20.1] prima poziție de pe linie poate fi la câteva sute de metri de poartă: ieșirea se socotește înapoi, după drumul făcut pe șine (~16 km/h),
+          // dar nu înainte de ultima poziție din depou; km se numără tot de la poartă (Victoria → Banu Manta apărea 0,6 km, sunt 1,3)
+          if (!v.pi || gol) { const dr = gol || !v.ts ? 0 : Math.max(0, drept - _gpsLaSine(F, v.lo * GPS_GX, v.la * GPS_GY)); v.pi = dr ? Math.max(v.ts, o.ts - Math.round(dr / 4.5)) : o.ts; v.pq = Math.round((v.km || 0) - Math.min((v.km || 0) - kmIn, dr)); v.pg = gol ? 1 : 0; v.pm = [Math.round(x), Math.round(y), 0]; }
           else if (v.pm && Math.hypot(x - v.pm[0], y - v.pm[1]) > 60) delete v.pm;              // a pornit (capătul de la poarta depoului nu mai contează)
-          else if (v.pm && !plecat && (v.pm[2] || o.ts - v.pi >= 240)) { v.pi = o.ts; v.pg = 0; v.pm[2] = 1; }
+          else if (v.pm && !plecat && (v.pm[2] || o.ts - v.pi >= 240)) { v.pi = o.ts; v.pq = Math.round(v.km || 0); v.pg = 0; v.pm[2] = 1; }
           if (plecat) {
             const dn = _gpsDepou(S, v.la, v.lo) || v.dn || '', ti = v.pi;
             v.s = 'L'; v.off = 0; if (!v.ies) v.ies = ti; if (!v.dd) v.dd = dn;
-            ev(z, k, ti.toString(36) + 'I', ['I', ti, dn, v.pg ? 1 : 0, Math.round((v.km || 0) / 100)]);   // 1 = ora e aproximativă (fără semnal înainte) · [16.75] km de la începutul zilei (×100 m)
+            ev(z, k, ti.toString(36) + 'I', ['I', ti, dn, v.pg ? 1 : 0, Math.round(Math.min(v.km || 0, v.pq != null ? v.pq : 1e9) / 100)]);   // 1 = ora e aproximativă (fără semnal înainte) · [16.75] km de la începutul zilei (×100 m)
             v.pi = 0; v.pg = 0;
           }
         } else {
@@ -5270,7 +5273,7 @@ async function _gpsMinut(env) {
         if (o.tp && rr === o.r) { v.lt = v.lt && typeof v.lt === 'object' ? v.lt : {}; v.lt[lk] = Math.round(((v.lt[lk] || 0) + mn) * 10) / 10; }
       }
       Object.assign(v, { la: o.la, lo: o.lo, ts: o.ts, km: Math.round(v.km || 0) });   // starea se scrie la fiecare minut: o ținem mică
-      if (!v.pi) delete v.pm;   // [18.3]
+      if (!v.pi) { delete v.pm; delete v.pq; }   // [18.3] · [20.1]
       if (v.s !== 'L') delete v.cq;   // [20.0]
       if (v.s === 'D' && dS > 50 && dS <= 250) v.lg = 1; else delete v.lg;   // [19.9] stă în depou, dar aproape de șine (140 pe 24.12: Depoul Victoria, 154 m de linia 1)
       for (const q of ['off', 'og', 'sj', 'pk', 'pt', 'pkm', 'c', 'dd', 'dn', 'ies', 'intr', 'nc']) if (!v[q]) delete v[q];
