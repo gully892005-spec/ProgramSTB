@@ -13050,7 +13050,7 @@ const _GPS_LOC = { alexandria: [44.3991, 26.0466], budesti: [44.4774, 26.0451], 
 const _GPS_CAPLOC = { suramare: [44.4012, 26.0982], zetarilor: [44.3862, 26.0780], cartiergiulesti: [44.4701, 26.0221], pasajcolentina: [44.4777, 26.1633], piatasfgheorghe: [44.4325, 26.1039], ghencea: [44.4149, 26.0463],
   piatapresei: [44.4759, 26.0717], piataunirii: [44.4266, 26.1002], faur: [44.4266, 26.1792], depoulmilitari: [44.4297, 25.9793], cfrprogresul: [44.3691, 26.0887], romprim: [44.3840, 26.1457], bdbanumanta: [44.4526, 26.0741],
   depoulalexandria: [44.3992, 26.0469], pantelimon: [44.4403, 26.1833], aeroportbaneasa: [44.4951, 26.0807], mezes: [44.4850, 26.0232], depoulbucurestiinoi: [44.4775, 26.0451] };
-const _GPS_FARA_ACCES = { colentina: ['pantelimon'], victoria: ['aeroportbaneasa'], dudesti: ['cfrprogresul'] };   // din depoul ăsta nu se iese direct la capătul ăsta (spus de autor) · [20.2] Dudești, linia 7: doar la Unirii
+const _GPS_FARA_ACCES = { colentina: ['pantelimon'], victoria: ['aeroportbaneasa'], dudesti: ['cfrprogresul', 'zetarilor'] };   // din depoul ăsta nu se iese direct la capătul ăsta (spus de autor) · [20.2] Dudești, linia 7: doar la Unirii · [20.2] linia 4: doar la Șura Mare
 const _GPS_ALTA_LINIE = { militari: ['32'], dudesti: ['11', '23'] };   // linia nu e a depoului: nici ieșire, nici retragere (32 e doar la Alexandria, spus de autor) · [20.2] 11 și 23 nu sunt la Dudești
 const _gpsCapKey = c => String(c || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
 const _gpsDrept = (a, b) => a && b ? Math.hypot((a[0] - b[0]) * 111130, (a[1] - b[1]) * 79480) : 0;   // metri în linie dreaptă (0 = nu știm)
