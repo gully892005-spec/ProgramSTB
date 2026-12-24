@@ -6395,7 +6395,8 @@ async function mersLive(url, env) {
   // acolo veneau tramvaiele în plus din 9.9). Așa: (1) tramvaiul pe care mo-bi îl pune aici, dar TPBI îl are
   // în cursă pe ALTĂ linie, nu mai apare aici (ex. 184 dat de mo-bi pe 25); (2) tramvaiul din cursă pe linia
   // asta pe care mo-bi nu-l are (sau îl are pe altă linie) apare (ex. 130 lipsea de pe 1).
-  const tpCursa = new Map(); for (const o of tp) if (o.trip && !o.capat) { const k = _plNorm(o.nr); if (k) tpCursa.set(k, o); }
+  // [20.4] TPBI dă uneori un tramvai pe o linie de autobuz (327 pe 24.12: pe 335, după Obor): cursa aia nu se ia în seamă, altfel tramvaiul dispare de peste tot
+  const tpCursa = new Map(); for (const o of tp) if (o.trip && !o.capat) { const k = _plNorm(o.nr); if (k && !(!TRAM_RID.has(o.r) && /^B\d{5}$/.test(k) && Number(o.lab) > 0 && Number(o.lab) < 4100)) tpCursa.set(k, o); }
   const moNr = new Map(); for (const x of vv) { const k = _plNorm(x.n); if (k) moNr.set(k, x); }
   // [16.72] numărul de parc dat de TPBI pentru fiecare înmatriculare (ex. B15466 = 417), ca aplicația să știe că e sigur
   const tpLab = new Map(); for (const o of tp) { const k = _plNorm(o.nr), n = Number(o.lab); if (k && n > 0) tpLab.set(k, n); }

@@ -14465,7 +14465,7 @@ function _lvTura(v, fam, linie){
 // Dacă omul are pe ziua de azi o tură pe linia asta și tramvaiul lui merge spre același loc, spune și cine ajunge primul.
 // ══════════════════════════════════════════════════════════════
 // drumul din depou până unde intră pe linie: 'depou|linia|sensul care duce la capătul unde are acces': [metrul de pe linie unde intră, minutele, drumul].
-// Făcut din traseele din live.json (cel mai scurt drum pe șine) și verificat cu raportul „Depou ↔ capăt” (km și minutele adevărate, 22–24.12.2026).
+// Făcut din traseele din live.json (cel mai scurt drum pe șine) și verificat cu raportul „Depou ↔ capăt” (km și minutele adevărate, 22–24.12.2026) și cu turul 8/1 din 24.12 (vagonul 327: 21 de minute până la Obor, socotite 22).
 // Drumurile neverificate și nepotrivite lipsesc (ex. Giurgiu → Faur): acolo rândul nu apare. Victoria → Ghencea: doar sosirea la capăt.
 const _LV_DEP_DRUM = {
   'giurgiu|1|1': [8381, 17.5, "443691,260981;443802,260921;443812,260924;443892,260922;443995,260969;444006,260973;444028,260974;444029,260977"],
@@ -14586,7 +14586,8 @@ function _lvDinDepou(rid, pe){
     const nm = Math.max(0, Math.round((o.eta - acum) / 60));
     o.scurt = o.stare === 'drum' ? (nm ? '~' + nm + ' min' : 'acum') : o.direct ? _gpsMinTxt(o.q.st) : '~' + _gpsOra(o.eta); o.nm = nm;
     if(o.stare !== 'drum' || !meu || meu.k !== o.k || meu.v.along >= o.along - 50 || el(o.pl, meu.v)) continue;
-    const eu2 = Math.max(acum, (meu.v.ts || acum) + (o.along - meu.v.along) / _lvViteza(meu.k, String(meu.v.p || meu.v.n || ''))); if(eu2 - acum > 90 * 60) continue;
+    // viteza lui de acum contează pe primul kilometru; mai departe, cea obișnuită la ora asta (altfel, cât stă în trafic, minutele săreau de la 6 la 35)
+    const dm = o.along - meu.v.along, eu2 = Math.max(acum, (meu.v.ts || acum) + Math.min(dm, 1000) / _lvViteza(meu.k, String(meu.v.p || meu.v.n || '')) + Math.max(0, dm - 1000) / (LV_VIT_IMPLICIT / _lvTrafic(min))); if(eu2 - acum > 90 * 60) continue;
     o.fata = Math.round((eu2 - o.eta) / 60); o.eu = eu2;
   }
   return out.sort((a, b) => (a.stare === 'tarziu') - (b.stare === 'tarziu') || a.eta - b.eta);   // cei care întârzie, la coadă
