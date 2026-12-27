@@ -5584,7 +5584,7 @@ function _gpsAlocZi(zi){
   const T = _gpsTureZi(zi); if(!D || !D.v || !T.length) return new Map();   // [20.2] fără indicatori n-are ce împărți (altfel se refăcea la fiecare vagon și raportul îngheța)
   // ieșirile din depou ale zilei și începuturile de tură (schimbul 1, sau schimbul 2 care iese din depou)
   const X = [], U = [];
-  for(const x2 of T){ const c = [[1, x2.s1]]; if(x2.s2 && x2.s2.d) c.push([2, x2.s2]); for(const [n, s] of c){ const st = _gpsHM(s.i), r = _gpsHM(s.r); if(st != null && r != null) U.push({ x: x2, n, st, tk: x2.dep + '|' + x2.k + '|' + n, b: { x: x2, n, r, c: s.c || '' } }); } }
+  for(const x2 of T){ const c = [[1, x2.s1]]; if(x2.s2 && x2.s2.d) c.push([2, x2.s2]); for(const [n, s] of c){ const st = _gpsHM(s.i), r = _gpsHM(s.r); if(st != null && r != null) U.push({ x: x2, n, st, tk: x2.dep + '|' + x2.k + '|' + n, b: { x: x2, n, r, c: s.cs || s.c || '' } }); } }
   for(const [pl, x] of Object.entries(D.v)){
     const t = _gpsTram(pl, x, zi), E = t.E;
     E.forEach((e, i) => {
