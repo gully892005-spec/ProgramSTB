@@ -1273,6 +1273,7 @@ async function _ruleaza(env, programatLa) {
   if (poate(30, 'Amintire repartizare')) await _repAmintireAutomata(env, log);   // [1.0]
   if (poate(9, 'Curățenie')) await _curataTrimiteri(env, log);       // [1.2]
   if (poate(16, 'Ștergere 6 luni')) await _sterge6Luni(env, log);           // [1.6]
+  if (poate(6, 'Copiile celor scoși')) await _curataScosi(env, log);         // [21.6]
 
   log('');
   log(`Rulare terminată în ${Date.now() - pornit} ms · ${env._sr.n} cereri din ${LIMITA_CERERI}.`);
@@ -2963,6 +2964,111 @@ async function _legitTermenPers(env, cfg, nr) {
   const t2 = _dataPlusZile(_dataRoDin(prima), z);
   return t2 > t ? { termen: t2, nou: true, zile: z } : { termen: t, nou: false };
 }
+// ══════════════════════════════════════════════════════════════
+// [21.6] ❗ CEI NEVERIFICAȚI: după termen + câteva zile (cfg.scoateDupa: 5 / 10 / 15), adminul îi poate scoate pe toți odată.
+// Programul lor se mai ține 30 de zile; cine se întoarce și își verifică legitimația îl găsește la loc.
+//   adminJetoane/_scosi/<nr>     { la }   cine a fost scos și când (mic: adminJetoane se citește des)
+//   backupIstoric/_scosi/<nr>    { la, backup, agenda, obs }   copia (nod închis; niciun număr de serviciu nu se cheamă „_scosi”)
+// Nimic nu se șterge singur înainte: adminul apasă, iar serverul verifică din nou fiecare număr.
+// ══════════════════════════════════════════════════════════════
+const SCOSI = 'adminJetoane/_scosi', SCOSI_D = 'backupIstoric/_scosi', SCOSI_ZILE = 30;
+const _legitScoateDupa = cfg => { const z = Number(cfg && cfg.scoateDupa); return [5, 10, 15].includes(z) ? z : 5; };
+// Cine nu e verificat și cine poate fi scos azi. Orice citire esențială care nu merge aruncă eroare: atunci nu se scoate nimeni.
+async function _legitNever(env, eu) {
+  const ia = c => getJSON(urlBroadcast(env, c + '.json')), chei = c => getJSON(_urlShallow(env, c + '.json')).then(x => Object.keys(x || {}));
+  const [cfg, V, ast, leg, pr, prima, adm1, adm2, bl, kSt, kPu, kBk] = await Promise.all([ia(LEGIT_CFG), ia(VERIF), chei(LEGIT_AST), chei(DISP_LEG), ia('proprietar'), ia(LEGIT_PRIMA),
+    ia('config/adminNotif'), chei(ADM2_CALE), citesteBlocati(env), chei('stats'), chei('push'), chei('backup')]);
+  const azi = acumRo().data, dupa = _legitScoateDupa(cfg), z = _legitZileNoi(cfg);
+  const t = cfg && cfg.stare === 'toti' && /^\d{4}-\d{2}-\d{2}$/.test(String(cfg.termen || '')) ? String(cfg.termen) : null;
+  const vf = Object.keys(V || {}).filter(n => V[n] && V[n].la);
+  if (!vf.length && t) throw new Error('lista verificaților e goală');   // o citire goală n-are voie să-i facă pe toți „neverificați”
+  const adminii = new Set([...Object.keys(adm1 || {}).filter(n => adm1[n]), ...adm2, nrCurat(eu)].filter(Boolean)), verif = new Set(vf), laAdmin = new Set(ast);
+  const toti = [...new Set([...Object.keys(pr || {}), ...kSt, ...kPu, ...kBk])].filter(n => nrSauCheie(n) === n);
+  // poza trimisă de pe un dispozitiv nou, încă nevăzută de admin
+  await Promise.all(leg.filter(n => !verif.has(n)).map(async n => {
+    const devs = await chei(`${DISP_LEG}/${n}`).catch(() => null);
+    if (!devs) { laAdmin.add(n); return; }
+    for (const d of devs) if (await ia(`${DISP_LEG}/${n}/${d}/la`).catch(() => 1) && !(await ia(`${DISP_LEG}/${n}/${d}/auto`).catch(() => null))) { laAdmin.add(n); return; }
+  }));
+  const nev = {};
+  for (const n of toti) {
+    if (verif.has(n) || laAdmin.has(n) || adminii.has(n)) continue;
+    const P = (pr || {})[n], D = P && P.dev && !P.la ? [{}] : Object.values(_normalizeaza(P).disp || {});   // înregistrare veche, fără dată: nu e „nou”
+    const intrari = D.map(d => Number(d && (d.la || d.ultima)) || 0).filter(x => x > 0);
+    const p = Number((prima || {})[n]) || (intrari.length ? Math.min(...intrari) : 0);   // la fel ca _legitTermenPers
+    const t2 = t && z && p ? _dataPlusZile(_dataRoDin(p), z) : null, lui = t2 && t2 > t ? t2 : t;
+    nev[n] = { nou: !!(lui && lui > t && azi < lui), elig: !!(lui && azi >= _dataPlusZile(lui, dupa)), tel: D.length,
+      ult: Math.max(0, ...D.map(d => Number(d && (d.ultima || d.la)) || 0)), p, blocat: !!(bl && bl[n]) };
+  }
+  return { cfg, pornit: !!t, azi, dupa, deLa: t ? _dataPlusZile(t, dupa) : null, nev, toti: toti.length };
+}
+// Un singur coleg scos: copia lui și ștergerea merg în ACEEAȘI scriere (ori amândouă, ori niciuna).
+async function _scoateNeverificat(env, nr, x, eraScos, col) {
+  const ia = c => getJSON(urlBroadcast(env, c + '.json'));
+  const [bk, ag, obs, ist, cn, prima, vechi, v, la1] = await Promise.all([ia(`backup/${nr}`), ia(`agenda/${nr}`), ia(`${OBS}/${nr}`), ia(`istNr/${nr}`), ia(`${CHATN}/${nr}`), ia(`${LEGIT_PRIMA}/${nr}`), eraScos ? ia(`${SCOSI_D}/${nr}`) : null, ia(`${VERIF}/${nr}/la`), ia(`${LEGIT_AST}/${nr}/la`)]);
+  if (v || la1) throw new Error('tocmai a trimis legitimația');
+  const la = Date.now(), backup = _bkUneste(bk, vechi && vechi.backup), agenda = ag || (vechi && vechi.agenda) || null, ob = obs || (vechi && vechi.obs) || null;
+  const m = { [`${SCOSI_D}/${nr}`]: { la, ...(backup ? { backup } : {}), ...(agenda ? { agenda } : {}), ...(ob ? { obs: ob } : {}) }, [`${SCOSI}/${nr}`]: { la } };
+  if (!prima) m[`${LEGIT_PRIMA}/${nr}`] = x.p || la - 40 * 864e5;   // dacă revine, nu primește din nou „zile pentru cei noi”
+  // „blocati” și „telBlocNr” NU se ating: cine e blocat de admin rămâne blocat
+  for (const c of [...CAI_NR, CONV, CONVF, 'acces', 'agenda', 'istNr', 'istTel', 'mutaNr', AST, NRA, 'scosi', 'mutaDep', CHATN, OBS, LEGIT_REF, DISP_LEG, STERSE, 'limite/autoadd']) m[`${c}/${nr}`] = null;
+  if (cn && cn.uid) m[`${CHATU}/${cn.uid}`] = null;
+  for (const k of Object.keys(ist || {}).slice(0, 40)) {
+    if (!/^[a-zA-Z0-9_-]{4,40}$/.test(k)) continue;
+    if (k[0] === 'd') { m[`istDev/${k.slice(1)}/${nr}`] = null; m[`alerteNr/${k}/numere/${nr}`] = null; } else m[`istAmp/${k}/${nr}`] = null;
+  }
+  for (const [c, d] of Object.entries(col)) for (const [id, y] of Object.entries(d || {})) if (y && String(y.nr) === nr) {
+    m[`${c}/${id}`] = null; if (c === 'trimiteri') m[`trimiteriFisiere/${id}`] = null; if (c === 'raportOre') m[`raportOrePoza/${id}`] = null;
+  }
+  await _fbPatch(env, '', m);   // copia e prima în listă; sub 300 de căi = o singură cerere
+}
+// Două programe ale aceluiași om, zi cu zi: ziua scrisă de el bate ziua pusă din foaie, apoi cea mai nouă
+function _bkUneste(a, b) {
+  if (!b || !b.data) return a || b || null;
+  if (!a || !a.data) return b;
+  const data = Object.assign({}, b.data, a.data), sterse = Object.assign({}, b.sterse, a.sterse), cand = z => (z && typeof z === 'object' && Number(z._m)) || 0;
+  for (const k of Object.keys(b.data)) {
+    if (!k.startsWith('p2026_') || a.data[k] == null) continue;
+    const A = _bkZile(a.data[k]), B = _bkZile(b.data[k]); if (!B) continue; if (!A) { data[k] = b.data[k]; continue; }
+    const o = Object.assign({}, B, A);
+    for (const zi of Object.keys(B)) if (zi in A) { const x = _ziAuto(A[zi]), y = _ziAuto(B[zi]); if (x !== y ? x : cand(B[zi]) > cand(A[zi])) o[zi] = B[zi]; }
+    data[k] = JSON.stringify(o);
+  }
+  const r = Object.assign({}, b, a, { data }, Array.isArray(a.depots) || Array.isArray(b.depots) ? { depots: [...new Set([...(a.depots || []), ...(b.depots || [])])] } : {});
+  if (Object.keys(sterse).length) { r.sterse = sterse; _bkAplicaSterse(r.data, sterse); }
+  _bkRecalc(r); return r;
+}
+// Colegul scos s-a întors și și-a verificat legitimația: programul lui vine la loc. Întoarce momentul (0 = n-avea nimic păstrat).
+async function _scosReadu(env, nr) {
+  const ia = c => getJSON(urlBroadcast(env, c + '.json')), c = await ia(`${SCOSI_D}/${nr}`);
+  if (!c || !c.la || Date.now() - Number(c.la) > SCOSI_ZILE * 864e5) return 0;
+  if (c.backup) {
+    let gata = false; const u = urlBroadcast(env, `backup/${nr}.json`);
+    for (let i = 0; i < 3 && !gata; i++) {   // cu ETag: dacă telefonul salvează chiar acum, se reia peste ce a scris el
+      const g = await fetch(u, { headers: { 'X-Firebase-ETag': 'true', 'Cache-Control': 'no-cache' } }); if (!g.ok) continue;
+      const et = g.headers.get('ETag'), acum = await g.json();
+      const w = await fetch(u, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(et ? { 'if-match': et } : {}) }, body: JSON.stringify(_bkUneste(acum, c.backup)) });
+      gata = w.ok;
+    }
+    if (!gata) return 0;   // copia rămâne; adminul o poate aduce la o nouă verificare
+  }
+  const la = Date.now(), m = { [`${SCOSI_D}/${nr}`]: null, [`${SCOSI}/${nr}`]: null, [`${VERIF}/${nr}/readus`]: la };
+  if (c.agenda && !(await ia(`agenda/${nr}`))) m[`agenda/${nr}`] = c.agenda;
+  if (c.obs && !(await ia(`${OBS}/${nr}`))) m[`${OBS}/${nr}`] = c.obs;
+  await _fbPatch(env, '', m);
+  return la;
+}
+// O dată pe zi: copiile mai vechi de 30 de zile se șterg de tot.
+async function _curataScosi(env, log) {
+  try {
+    const azi = _aziRo(); if ((await getJSON(urlBroadcast(env, 'config/scosiCurat.json'))) === azi) return;
+    const L = await getJSON(urlBroadcast(env, `${SCOSI}.json`)) || {}, m = {};
+    const vechi = Object.keys(L).filter(n => Date.now() - (Number(L[n] && L[n].la) || 0) > SCOSI_ZILE * 864e5);
+    for (const n of vechi) { m[`${SCOSI_D}/${n}`] = null; m[`${SCOSI}/${n}`] = null; }
+    await _fbPatch(env, '', m); await _fbPut(env, 'config/scosiCurat', azi);
+    if (vechi.length) log(`Neverificați scoși acum peste ${SCOSI_ZILE} de zile: ${vechi.length} copii șterse`);
+  } catch (e) { log('Copiile celor scoși: ' + e.message); }
+}
 async function legitimatieTel(request, env) {
   const { e, c, nr, dev } = await _citesteCerereTel(request); if (e) return e;
   if (!(await _dispInregistrat(env, nr, dev))) return { status: 403, corp: { ok: false, eroare: 'Telefonul nu e înregistrat pe numărul ăsta.' } };
@@ -2973,7 +3079,7 @@ async function legitimatieTel(request, env) {
   const TP = _legitPentru(cfg, nr) && !(v && v.la) && cfg.termen ? await _legitTermenPers(env, cfg, nr).catch(() => ({ termen: cfg.termen, nou: false })) : { termen: (cfg && cfg.termen) || null, nou: false };
   const stare = () => ({ ok: true, activ: !!_legitPentru(cfg, nr), verificat: !!(v && v.la), asteapta: !!ast, refuz: ref && ref.motiv ? ref.motiv : null, ...(ref && ref.mesaj ? { refuzMesaj: String(ref.mesaj) } : {}),   // [16.60]
     termen: TP.termen || null, obligatoriu: !!_legitPentru(cfg, nr) && !!TP.termen && acumRo().data >= TP.termen,   // [16.30]
-    ...(TP.nou ? { nou: true, zileNoi: TP.zile } : {}) });
+    ...(TP.nou ? { nou: true, zileNoi: TP.zile } : {}), ...(v && v.readus ? { readus: Number(v.readus) } : {}) });   // [21.6] readus = programul păstrat a fost pus la loc
   if (op === 'stare') return { status: 200, corp: stare() };
   if (op === 'nume') {   // [16.18] colegul confirmă numele citit de pe legitimație
     if (!(v && v.la)) return { status: 403, corp: { ok: false, eroare: 'Întâi verifică legitimația.' } };
@@ -2988,11 +3094,12 @@ async function legitimatieTel(request, env) {
     // telefonul a găsit numărul exact pe card (și textul „card de identitate” / STB)
     if (!citit.numere.includes(nr) || !citit.card) return { status: 400, corp: { ok: false, eroare: 'Citirea nu se potrivește.' } };
     await _fbPut(env, `${VERIF}/${nr}`, { la: Date.now(), de: 'automat', nota: 'citit automat de pe legitimație' });
+    const readus = await _scosReadu(env, nr).catch(() => 0);   // [21.6]
     await Promise.all([_fbPut(env, `${LEGIT_AST}/${nr}`, null).catch(() => {}), _fbPut(env, `${LEGIT_REF}/${nr}`, null).catch(() => {})]);
     await _legitCurataNr(env, nr, dev).catch(() => 0);   // [16.31] celelalte telefoane de pe număr, neverificate, ies
     // [16.24] numele citit se salvează pe loc; dacă îl confirmă / corectează după, îl înlocuiește
     if (_legitNumeBun(citit.nume)) await _legitPuneNume(env, nr, citit.nume, citit.nume, 'citit').catch(() => {});
-    return { status: 200, corp: { ...stare(), verificat: true, asteapta: false, refuz: null } };
+    return { status: 200, corp: { ...stare(), verificat: true, asteapta: false, refuz: null, ...(readus ? { readus } : {}) } };
   }
   if (op === 'trimite') {
     const p = String(c.poza || '');
@@ -3281,6 +3388,7 @@ async function dispozitivTel(request, env) {
       await _fbPut(env, `${DISP_LEG}/${nr}/${dev}`, Object.assign(rec, { auto: 1 }));   // adminul vede poza după (✓ Văzut / 🗑 Scoate-l)
       if (!(v && v.la)) {
         await _fbPut(env, `${VERIF}/${nr}`, { la: acum, de: 'automat', nota: 'citit automat de pe legitimație (dispozitiv nou)' }).catch(() => {});
+        await _scosReadu(env, nr).catch(() => 0);   // [21.6]
         await _legitCurataNr(env, nr, dev).catch(() => 0);   // [16.31] numărul nu era verificat: cei de dinainte de pe el ies
       }
       if (!(v && v.numeCard) && _legitNumeBun(citit.nume)) await _legitPuneNume(env, nr, citit.nume, citit.nume, 'citit').catch(() => {});   // [16.24]
@@ -6580,7 +6688,7 @@ async function conversatie(request, env) {
 const CAI_NR = ['backup', 'backupIstoric', 'stats', 'push', 'proprietar'];
 async function _stergeNr(env, nr, singur) {
   // [7.3] toate căile într-o singură cerere (înainte ~10), plus agenda și accesele
-  const m = {}; for (const c of [...CAI_NR, CONV, CONVF, 'acces', ...(singur ? ['agenda'] : [])]) m[`${c}/${nr}`] = null;   // [7.4] agenda e a adminului
+  const m = {}; for (const c of [...CAI_NR, CONV, CONVF, 'acces', ...(singur ? ['agenda'] : []), SCOSI, SCOSI_D]) m[`${c}/${nr}`] = null;   // [7.4] agenda e a adminului · [21.6] și copia celui scos
   try { await _fbPatch(env, '', m); }
   catch (e) { for (const c of CAI_NR) await _fbPut(env, `${c}/${nr}`, null).catch(() => {}); await _convStergeTot(env, nr); }
   try { const cn = await getJSON(urlBroadcast(env, `${CHATN}/${nr}.json`)); if (cn && cn.uid) await _fbPut(env, `${CHATU}/${cn.uid}`, null); } catch (e) {}   // [4.2]
@@ -7209,6 +7317,7 @@ function _adm2Detaliu(c) {
     case 'blocheazaGrup': return (Array.isArray(c.numere) ? c.numere : []).join(', ');
     case 'alerteNrRezolva': return String(c.fa || '');
     case 'nrCorect': return String(c.nr || '');
+    case 'legitScoate': return (Array.isArray(c.numere) ? c.numere : []).join(', ');   // [21.6]
     case 'stergeDepouDinBackup': return (Array.isArray(c.deps) ? c.deps : [c.dep]).join(', ');
     case 'anunt': case 'anuntEcran': return _txt(c.titlu || c.text || c.mesaj, 80);
     case 'mesajAdminCitit': return c.raspuns ? 'răspuns' : '';
@@ -7333,7 +7442,7 @@ async function _rezLista(env) {
 const ADM2_CITIRE = new Set(['telefoaneBlocate', 'verifica', 'cineSunt', 'jetoane', 'indicatoriLista', 'indicatoriMele', 'repStare', 'anunturiCitite',
   'raportOreLista', 'raportOrePoza', 'legitLista', 'trimiteriLista', 'trimiteFisier', 'repIncarcateLista', 'repIncarcatFisier', 'colegiNoi', 'eroriLista', 'mesajeAdminLista', 'convLista', 'convCiteste', 'convFisier',
   'repartitori', 'programeLuni', 'asteptareLista', 'nrAprobate', 'statsToate', 'securitate', 'alerteNrLista', 'nrLegate', 'istTel', 'adminNotif', 'adminNotifProba', 'utilizatori', 'rezumatBaza', 'copiiBackup',
-  'dispozitive', 'dispLegitLista', 'dispLegitPoza', 'respinseLista', 'respinseToate', 'arhive', 'agenda', 'toateDispozitivele', 'cauta', 'fisa', 'programBrut', 'blocati', 'depouriStraine', 'convStare', 'rezolvateLista', 'chatCine', 'rulareStare', 'gpsZi']);
+  'dispozitive', 'dispLegitLista', 'dispLegitPoza', 'respinseLista', 'respinseToate', 'arhive', 'agenda', 'legitNever', 'toateDispozitivele', 'cauta', 'fisa', 'programBrut', 'blocati', 'depouriStraine', 'convStare', 'rezolvateLista', 'chatCine', 'rulareStare', 'gpsZi']);
 // Doar adminul principal.
 const ADM2_INTERZIS = new Set(['adminiLista', 'adminNou', 'adminCodNou', 'adminTaie', 'adminOpriri', 'adminJurnal', 'stergeToateDispozitivele']);
 // Acțiuni care nu se pot face pe numărul unui admin.
@@ -7456,7 +7565,7 @@ async function admin(request, env) {
     const o = adm2.opriri;
     if (o.definitiv && (a === 'blocheaza' || a === 'blocareFel') && cerere.fel === 'definitiv')
       return { status: 403, corp: { ok: false, eroare: 'Blocarea definitivă e oprită pentru tine. Folosește „număr greșit”.' } };
-    if (o.sterge && (a === 'stergeUtilizator' || a === 'stergeToateDispozitivele' || a === 'stergeDepouDinBackup' || a === 'convSterge'))
+    if (o.sterge && (a === 'stergeUtilizator' || a === 'stergeToateDispozitivele' || a === 'stergeDepouDinBackup' || a === 'convSterge' || a === 'legitScoate'))   // [21.6] + scoaterea celor neverificați
       return { status: 403, corp: { ok: false, eroare: 'Ștergerea datelor e oprită pentru tine.' } };
     if (o.fortat && a === 'versiuneMinima')
       return { status: 403, corp: { ok: false, eroare: 'Actualizarea obligatorie e oprită pentru tine.' } };
@@ -9224,6 +9333,7 @@ async function admin(request, env) {
       const v = cerere.da === false ? null : { la: Date.now(), de: String(cerere.de || 'admin').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 40),
         nota: String(cerere.nota || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 200) };
       await _fbPut(env, `${VERIF}/${nr}`, v);
+      if (v) await _scosReadu(env, nr).catch(() => 0);   // [21.6]
       return { status: 200, corp: { ok: true, nr, verif: v } };
     }
     // [16.12] 🪪 legitimații: setări, lista celor trimise la admin, poza, decizia
@@ -9242,9 +9352,44 @@ async function admin(request, env) {
         const z = Number(cerere.zileNoi); if (!Number.isInteger(z) || z < 0 || z > 14) return { status: 400, corp: { ok: false, eroare: 'Zilele trebuie să fie între 0 și 14' } };
         cfg.zileNoi = z;
       }
+      if (cerere.scoateDupa !== undefined) {   // [21.6] după câte zile de la blocare pot fi scoși cei neverificați
+        if (![5, 10, 15].includes(Number(cerere.scoateDupa))) return { status: 400, corp: { ok: false, eroare: 'Alege 5, 10 sau 15 zile' } };
+        cfg.scoateDupa = Number(cerere.scoateDupa);
+      }
       if (Array.isArray(cerere.testeri)) { cfg.testeri = {}; cerere.testeri.map(nrCurat).filter(Boolean).slice(0, 300).forEach(n => cfg.testeri[n] = 1); }
-      if (cerere.stare !== undefined || Array.isArray(cerere.testeri) || cerere.termen !== undefined || cerere.zileNoi !== undefined) { await _fbPut(env, LEGIT_CFG, cfg); _legitCfgMem = cfg; _legitCfgLa = Date.now(); }   // [16.29]
+      if (cerere.stare !== undefined || Array.isArray(cerere.testeri) || cerere.termen !== undefined || cerere.zileNoi !== undefined || cerere.scoateDupa !== undefined) { await _fbPut(env, LEGIT_CFG, cfg); _legitCfgMem = cfg; _legitCfgLa = Date.now(); }   // [16.29]
       return { status: 200, corp: { ok: true, cfg } };
+    }
+    // [21.6] ❗ cei neverificați: lista (doar citire) și scoaterea lor, câte 10 pe cerere
+    case 'legitNever': {
+      let N, st, cv, sc;
+      try { [N, st, cv, sc] = await Promise.all([_legitNever(env, cerere.eu), getJSON(urlBroadcast(env, 'stats.json')), getJSON(urlBroadcast(env, `${CONV}.json`)).catch(() => null), getJSON(urlBroadcast(env, `${SCOSI}.json`))]); }
+      catch (e) { return { status: 503, corp: { ok: false, eroare: 'Nu am putut citi lista. Încearcă din nou.' } }; }
+      const lista = Object.entries(N.nev).map(([nr, x]) => {
+        const s = (st || {})[nr] || {}, c = (cv || {})[nr], zS = /^\d{4}-\d{2}-\d{2}$/.test(String(s.ultimaVizita || '')) ? s.ultimaVizita : '', zT = x.ult ? _ziRoIso(x.ult) : '', u = zS > zT ? zS : zT;
+        return { nr, zile: u ? Math.max(0, Math.round((Date.parse(N.azi) - Date.parse(u)) / 864e5)) : null, dep: String(s.depot || ''), baza: typeof s.baza === 'string' ? s.baza : '', tel: x.tel,
+          ...(x.nou ? { nou: 1 } : {}), ...(x.elig ? { elig: 1 } : {}), ...(x.blocat ? { blocat: 1 } : {}), ...(c && Number(c.nouA || 0) > Number(c.cititA || 0) ? { scris: 1 } : {}) };
+      });
+      lista.sort((a, b) => (b.zile === null ? 1e9 : b.zile) - (a.zile === null ? 1e9 : a.zile));
+      const S = Object.values(sc || {}).map(x => Number(x && x.la) || 0).filter(Boolean);
+      return { status: 200, corp: { ok: true, pornit: N.pornit, dupa: N.dupa, deLa: N.deLa, deschis: N.pornit && N.azi >= N.deLa, toti: N.toti, lista,
+        scosi: S.length, scosiPana: S.length ? _dataRoDin(Math.max(...S) + SCOSI_ZILE * 864e5) : null } };
+    }
+    case 'legitScoate': {
+      const cer = [...new Set((Array.isArray(cerere.numere) ? cerere.numere : []).map(nrSauCheie).filter(Boolean))].slice(0, 10);
+      if (!cer.length) return { status: 400, corp: { ok: false, eroare: 'Lipsesc numerele' } };
+      let N, sc; const col = {};
+      try {
+        [N, sc] = await Promise.all([_legitNever(env, cerere.eu), getJSON(urlBroadcast(env, `${SCOSI}.json`))]);
+        await Promise.all(['trimiteri', 'raportOre', 'mesajeAdmin'].map(async c => { col[c] = await getJSON(urlBroadcast(env, c + '.json')); }));
+      } catch (e) { return { status: 503, corp: { ok: false, eroare: 'Nu am putut verifica lista. Nu s-a scos nimeni acum.' } }; }
+      if (!N.pornit) return { status: 400, corp: { ok: false, eroare: 'Verificarea nu e obligatorie pentru toți.' } };
+      if (N.azi < N.deLa) return { status: 400, corp: { ok: false, eroare: `Se poate abia din ${N.deLa.split('-').reverse().join('.')}.` } };
+      const bune = cer.filter(n => N.nev[n] && N.nev[n].elig), scosi = [], esuate = [];
+      for (let i = 0; i < bune.length; i += 5) await Promise.all(bune.slice(i, i + 5).map(async n => {
+        try { await _scoateNeverificat(env, n, N.nev[n], !!(sc && sc[n]), col); scosi.push(n); } catch (e) { esuate.push(n); }
+      }));
+      return { status: 200, corp: { ok: true, scosi, esuate, sariti: cer.filter(n => !bune.includes(n)) } };
     }
     case 'legitLista': {
       const u = urlBroadcast(env, `${LEGIT_AST}.json`);
@@ -9279,6 +9424,7 @@ async function admin(request, env) {
       if (d === 'ok') {
         const v0 = await getJSON(urlBroadcast(env, `${VERIF}/${nr}/la.json`)).catch(() => null);
         await _fbPut(env, `${VERIF}/${nr}`, { la: Date.now(), de: String(cerere.de || 'admin').slice(0, 40), nota: 'legitimație verificată din poză' });
+        await _scosReadu(env, nr).catch(() => 0);   // [21.6]
         if (cerere.nume) await _legitPuneNume(env, nr, cerere.nume, cerere.numeCitit, String(cerere.de || 'admin'));   // [16.18] numele scris de admin
         if (!v0 && devP) scoase = await _legitCurataNr(env, nr, devP, String(cerere.de || 'admin')).catch(() => 0);   // [16.31] ceilalți, neverificați, ies
       }
@@ -9334,6 +9480,7 @@ async function admin(request, env) {
         // [16.31] adminul a văzut legitimația lui pe dispozitivul nou: dacă numărul nu era verificat, acum e, iar cei de dinainte ies
         if (!(await getJSON(urlBroadcast(env, `${VERIF}/${nr}/la.json`)).catch(() => null))) {
           await _fbPut(env, `${VERIF}/${nr}`, { la: Date.now(), de: String(cerere.de || 'admin').slice(0, 40), nota: 'legitimație verificată din poză (dispozitiv nou)' }).catch(() => {});
+          await _scosReadu(env, nr).catch(() => 0);   // [21.6]
           await _legitCurataNr(env, nr, dev, String(cerere.de || 'admin')).catch(() => 0);
         }
         await _pune();
