@@ -7443,7 +7443,7 @@ async function _rezLista(env) {
 const ADM2_CITIRE = new Set(['telefoaneBlocate', 'verifica', 'cineSunt', 'jetoane', 'indicatoriLista', 'indicatoriMele', 'repStare', 'anunturiCitite',
   'raportOreLista', 'raportOrePoza', 'legitLista', 'trimiteriLista', 'trimiteFisier', 'repIncarcateLista', 'repIncarcatFisier', 'colegiNoi', 'eroriLista', 'mesajeAdminLista', 'convLista', 'convCiteste', 'convFisier',
   'repartitori', 'programeLuni', 'asteptareLista', 'nrAprobate', 'statsToate', 'securitate', 'alerteNrLista', 'nrLegate', 'istTel', 'adminNotif', 'adminNotifProba', 'utilizatori', 'rezumatBaza', 'copiiBackup',
-  'dispozitive', 'dispLegitLista', 'dispLegitPoza', 'respinseLista', 'respinseToate', 'arhive', 'agenda', 'legitNever', 'toateDispozitivele', 'cauta', 'fisa', 'programBrut', 'blocati', 'depouriStraine', 'convStare', 'rezolvateLista', 'chatCine', 'rulareStare', 'gpsZi']);
+  'dispozitive', 'dispLegitLista', 'dispLegitPoza', 'respinseLista', 'respinseToate', 'arhive', 'agenda', 'legitNever', 'toateDispozitivele', 'cauta', 'fisa', 'programBrut', 'blocati', 'depouriStraine', 'convStare', 'rezolvateLista', 'chatCine', 'rulareStare', 'echipajeZile', 'gpsZi']);
 // Doar adminul principal.
 const ADM2_INTERZIS = new Set(['adminiLista', 'adminNou', 'adminCodNou', 'adminTaie', 'adminOpriri', 'adminJurnal', 'stergeToateDispozitivele']);
 // Acțiuni care nu se pot face pe numărul unui admin.
@@ -7593,6 +7593,30 @@ async function admin(request, env) {
   const _rezCtx = REZ_ACTIUNI.has(cerere.actiune) ? await _rezContext(env, cerere).catch(() => null) : null;
   const rez = await (async () => { switch (cerere.actiune) {
     case 'rezolvateLista': return { status: 200, corp: { ok: true, lista: await _rezLista(env) } };   // [4.1]
+    // [21.8] ❄ zilele de parc de sărbătoare: ce tură și-a trecut fiecare coleg CU MÂNA LUI (zilele puse automat din foaia lunară nu intră:
+    // foaia e pe turele obișnuite). Întoarce { z: { zi: [[nr, depoul, „3/25”, schimbul sau 0]] } }, doar pentru tramvaie
+    case 'echipajeZile': {
+      const zile = [...new Set(Array.isArray(cerere.zile) ? cerere.zile : [])].filter(z => /^\d{4}-\d{2}-\d{2}$/.test(String(z))).slice(0, 31);
+      if (!zile.length) return { status: 400, corp: { ok: false, eroare: 'Lipsesc zilele' } };
+      let backup; try { backup = await getJSON(urlBroadcast(env, 'backup.json')); } catch (e) { return { status: 503, corp: { ok: false, eroare: 'Nu am putut citi programele. Încearcă din nou.' } }; }
+      const chei = zile.map(z => [z, z.split('-').map(Number).join('-')]), z = Object.fromEntries(zile.map(x => [x, []]));
+      const tura = v => {
+        if (!v || typeof v !== 'object' || v._auto) return '';
+        const m = v.t === 'fractie' ? v.fr : v._manual, c = (v.t === 'zl' || v.t === 'we') && v.r ? String(v.r) : (v.t === 'zl' || v.t === 'we' || v.t === 'fractie') && m && m.tur && m.linie ? m.tur + '/' + m.linie : '';
+        return /^\d+[a-z]?\/[a-z]?\d+$/i.test(c.replace(/\s+/g, '')) ? c.replace(/\s+/g, '').toUpperCase() : '';
+      };
+      for (const [nr, b] of Object.entries(backup || {})) {
+        const d = (b && b.data) || {}, bun = {};   // aceeași zi în două depouri: rămâne ce a scris ultima dată
+        for (const dep of DEPOURI) {
+          const s = d['p2026_' + dep]; if (!s || dep === 'autobuze' || dep === 'troleibuze') continue;
+          if (typeof s === 'string' && !chei.some(([, k]) => s.includes('"' + k + '"'))) continue;
+          const o = _bkZile(s); if (!o) continue;
+          for (const [zi, k] of chei) { const v = o[k]; if (!v || typeof v !== 'object' || v.t === 'gol' || v._auto) continue; const la = Number(v._m) || 0; if (!bun[zi] || la > bun[zi].la) bun[zi] = { la, dep, v }; }
+        }
+        for (const [zi, x] of Object.entries(bun)) { const c = tura(x.v); if (c) z[zi].push([nr, x.dep, c, x.v.s === 1 || x.v.s === 2 ? x.v.s : 0]); }
+      }
+      return { status: 200, corp: { ok: true, z } };
+    }
     case 'gpsZi': return { status: 200, corp: await _gpsZiCiteste(env, String(cerere.zi || '')) };   // [16.73] foaia de parcurs GPS
     case 'rulareStare': return { status: 200, corp: { ok: true, rulare: await getJSON(urlBroadcast(env, 'adminJetoane/_rulare.json')).catch(() => null) } };   // [4.3]
     case 'chatCine': {   // [4.2] cine a scris un mesaj în chat
