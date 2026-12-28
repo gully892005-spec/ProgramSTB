@@ -3141,6 +3141,13 @@ function _numeSeamana(a, b) {
   const A = t(a), B = t(b);
   return A.some(x => B.some(y => dist(x, y) <= 1));
 }
+// [21.9] numele știut, căutat printre TOATE cuvintele citite de pe card (telefonul alegea uneori rândul greșit, iar numele era citit bine
+// pe altul). Mai strict decât sus, că sunt multe cuvinte: sub 6 litere doar exact, de la 6 litere cel mult o literă greșită
+function _numeIntreCuvinte(nume, cuvinte) {
+  const f = x => _legitNumeCurat(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().split(/[ \-]+/).filter(w => w.length >= 4);
+  const C = (Array.isArray(cuvinte) ? cuvinte : []).slice(0, 40).flatMap(x => f(String(x).slice(0, 24)));
+  return f(nume).some(n => C.some(c => c === n || (n.length >= 6 && _numeSeamana(n, c))));
+}
 // [16.40] câte alte dispozitive mai sunt pe număr (după ce a intrat): omul află că telefonul vechi e încă acolo
 async function _dispAlti(env, nr, dev) {
   const { disp } = _normalizeaza(await getJSON(urlBroadcast(env, `proprietar/${nr}.json`)).catch(() => null));
@@ -3354,7 +3361,7 @@ async function dispozitivTel(request, env) {
       card: c.card === true, nume: _legitNumeCurat(c.numeCitit) };
     const v = await getJSON(urlBroadcast(env, `${VERIF}/${nr}.json`)).catch(() => null);
     const numeVerif = String((v && v.numeCard) || '') || String(await getJSON(urlBroadcast(env, `agenda/${nr}/nume.json`)).catch(() => '') || '');
-    const numeOk = numeVerif && citit.nume ? _numeSeamana(numeVerif, citit.nume) : null;
+    const numeOk = numeVerif && _numeIntreCuvinte(numeVerif, c.cuvinte) ? true : numeVerif && citit.nume ? _numeSeamana(numeVerif, citit.nume) : null;   // [21.9]
     const cheieAuto = `limite/displegitauto/${nr}`;
     const ultimaAuto = Number(await getJSON(urlBroadcast(env, cheieAuto + '.json')).catch(() => 0)) || 0;
     // intră singur doar dacă: numărul citit e al lui, e card STB, numele (dacă îl știm din verificare) se potrivește
