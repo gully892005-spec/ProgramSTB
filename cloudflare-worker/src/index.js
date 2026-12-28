@@ -4449,6 +4449,7 @@ async function _liveDataset() {
   })();
   try { return await _liveDs.p; } finally { _liveDs.p = null; }
 }
+const _eIlfov = n => /^IF\d{2,3}[A-Z]{3}$/.test(_plNorm(n));   // [21.4]
 async function _liveVehicule() {
   if (_liveBus.v && Date.now() - _liveBus.t < 8000) return _liveBus.v;
   if (_liveBus.p) return _liveBus.p;
@@ -4479,6 +4480,9 @@ async function _liveVehicule() {
     // autobuzele 135 adevărate au alt fel de număr și rămân neatinse.
     const trol = await _gpsTroleibuze();   // [18.2] un troleibuz dat pe o linie de tramvai: linia e greșită
     for (const x of lista) if (trol.has(_plNorm(x.n))) { x.tb = 1; if (_TRAM_RUTE.has(x.r)) x.r = ''; }
+    // [21.4] autobuzele de Ilfov (IF 70 NFD) date de STB pe linii de tramvai (28.12: pe 11, 32, 5, 1, 25): treceau pe lângă șine și apăreau pe
+    // linie, unele chiar cu număr de tramvai (codul GPS 2791 → „3890”). Autobuzele de înlocuire STB (B-301-STB) rămân.
+    for (const x of lista) if (_TRAM_RUTE.has(x.r) && _eIlfov(x.n)) x.r = '';
     for (const x of lista) { const a = LV_COD_TRAM[x.r]; if (a && !x.tb && /^B\d{5}$/.test(_plNorm(x.n))) { x.r = a; x.corectat = 1; } }
     // [13.1] Tramvai dat de STB pe o linie pe care fizic NU e (ex. 163 dat pe 27, dar pe șinele liniei 7):
     // ținem minte liniile de tramvai pe ale căror șine este acum (≤ 40 m). /live?r= îl arată și acolo,
@@ -6493,7 +6497,7 @@ async function mersLive(url, env) {
     lista.push(y); deja.add(k);
   }
   for (const [k, o] of tpCursa) {
-    if (o.r !== rt || deja.has(k)) continue;
+    if (o.r !== rt || deja.has(k) || (_eIlfov(o.nr) && TRAM_RID.has(rt))) continue;   // [21.4]
     // [17.5] TPBI pune uneori autobuze și troleibuze pe curse de tramvai, după poziție (22.12: 6811 și 5240 pe linia 1; STB îl are pe
     // 6811 pe 335). Autobuzele de înlocuire adevărate vin de la STB pe linia de tramvai și sunt deja în listă.
     if (!/^B\d{5}$/.test(k) && !(Number(o.lab || k) > 0 && Number(o.lab || k) < 4100)) continue;
