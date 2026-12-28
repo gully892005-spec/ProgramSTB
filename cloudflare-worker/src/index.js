@@ -8636,6 +8636,21 @@ async function admin(request, env) {
         } catch (e) { _daVechiLun = null; }
       }
 
+      // [21.3] FOAIA PE JUMĂTATE DE LUNĂ (Alexandria, ianuarie 2027: doar zilele 1–15). Rândul omului se scrie întreg, deci foaia 16–31,
+      // urcată separat, i-ar fi golit zilele 1–15. Zilele fără niciun cod pe toată foaia nu sunt ale ei: rămân cum erau urcate.
+      const _nzL = new Date(Date.UTC(+luna.slice(0, 4), +luna.slice(5, 7), 0)).getUTCDate(), _peFoaie = new Set();
+      const _celula = (L, z) => (L && typeof L === 'object' && L[z - 1]) || '';   // ziua 1 e la 0, și când Firebase dă rândul ca obiect
+      for (const L of Object.values(lunara)) for (let z = 1; z <= _nzL; z++) if (String(_celula(L, z)).trim()) _peFoaie.add(z);
+      const _partiala = cerere.inlocuieste !== true && _peFoaie.size > 0 && _peFoaie.size < _nzL;
+      if (_partiala) {
+        let vechi = _daVechiLun;
+        if (!vechi) { try { vechi = (await getJSON(urlBroadcast(env, `${baza}/lunara.json`))) || {}; } catch (e) { return { status: 502, corp: { ok: false, eroare: 'Nu am putut citi zilele deja urcate pe luna asta, deci nu am schimbat nimic. Mai încearcă o dată.' } }; } }
+        for (const nr of Object.keys(lunara)) {
+          if (!lunara[nr] || !vechi[nr]) continue;
+          lunara[nr] = Array.from({ length: 31 }, (_, i) => _celula(_peFoaie.has(i + 1) ? lunara[nr] : vechi[nr], i + 1));
+        }
+      }
+
       // Sub cupola „Autobuze" intră toate autobazele, iar foile nu vin de la
       // toate deodată — una e gata azi, alta peste trei zile. De aceea urcarea
       // ADAUGĂ peste ce există deja pentru luna aia: numerele de serviciu sunt
@@ -8704,7 +8719,7 @@ async function admin(request, env) {
             if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) continue;
             const nou = zl[k] || {};
             for (const [nr, v] of Object.entries(nou)) if (cheieBuna(nr) && v !== undefined) pe[`${k}/${nr}`] = v;
-            if (existente[k]) for (const nr of Object.keys(lunara)) if (cheieBuna(nr) && !(nr in nou)) pe[`${k}/${nr}`] = null;
+            if (existente[k] && !(_partiala && !_peFoaie.has(Number(k.slice(8))))) for (const nr of Object.keys(lunara)) if (cheieBuna(nr) && !(nr in nou)) pe[`${k}/${nr}`] = null;
           }
           if (Object.keys(pe).length) await scrie(`${baza}/zilnica`, pe, 'PATCH');
         } else if (Object.keys(zl).length) await scrie(`${baza}/zilnica`, zl, 'PATCH');
