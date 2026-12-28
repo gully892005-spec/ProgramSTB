@@ -3079,6 +3079,7 @@ async function legitimatieTel(request, env) {
   const TP = _legitPentru(cfg, nr) && !(v && v.la) && cfg.termen ? await _legitTermenPers(env, cfg, nr).catch(() => ({ termen: cfg.termen, nou: false })) : { termen: (cfg && cfg.termen) || null, nou: false };
   const stare = () => ({ ok: true, activ: !!_legitPentru(cfg, nr), verificat: !!(v && v.la), asteapta: !!ast, refuz: ref && ref.motiv ? ref.motiv : null, ...(ref && ref.mesaj ? { refuzMesaj: String(ref.mesaj) } : {}),   // [16.60]
     termen: TP.termen || null, obligatoriu: !!_legitPentru(cfg, nr) && !!TP.termen && acumRo().data >= TP.termen,   // [16.30]
+    ...(TP.termen && cfg && cfg.stare === 'toti' ? { scoateDin: _dataPlusZile(TP.termen, _legitScoateDupa(cfg)) } : {}),   // [21.7] din ce zi poate fi scos din aplicație (scrie pe ecranul de blocare)
     ...(TP.nou ? { nou: true, zileNoi: TP.zile } : {}), ...(v && v.readus ? { readus: Number(v.readus) } : {}) });   // [21.6] readus = programul păstrat a fost pus la loc
   if (op === 'stare') return { status: 200, corp: stare() };
   if (op === 'nume') {   // [16.18] colegul confirmă numele citit de pe legitimație
