@@ -3069,6 +3069,19 @@ async function _curataScosi(env, log) {
     if (vechi.length) log(`Neverificați scoși acum peste ${SCOSI_ZILE} de zile: ${vechi.length} copii șterse`);
   } catch (e) { log('Copiile celor scoși: ' + e.message); }
 }
+// [22.2] numărul e pe ecranul de blocare (termenul a trecut, neverificat, fără poză la admin)? Atunci își vede conversația cu adminul și îi poate scrie,
+// chiar dacă adminul nu i-a scris încă. Conversația deschisă întreabă la 4 secunde: răspunsul „da” se ține minte un minut.
+const _legitBlocMem = new Map();
+async function _legitEBlocat(env, nr) {
+  const m = _legitBlocMem.get(nr); if (m && Date.now() - m < 60000) return true;
+  const cfg = await _legitCfg(env); if (!_legitPentru(cfg, nr) || !cfg.termen) return false;
+  const ia = c => getJSON(urlBroadcast(env, `${c}/${nr}/la.json`)), [v, ast] = await Promise.all([ia(VERIF), ia(LEGIT_AST)]);
+  if (v || ast) return false;
+  const { termen } = await _legitTermenPers(env, cfg, nr);
+  if (!termen || acumRo().data < termen) return false;
+  if (_legitBlocMem.size > 500) _legitBlocMem.clear();
+  _legitBlocMem.set(nr, Date.now()); return true;
+}
 async function legitimatieTel(request, env) {
   const { e, c, nr, dev } = await _citesteCerereTel(request); if (e) return e;
   if (!(await _dispInregistrat(env, nr, dev))) return { status: 403, corp: { ok: false, eroare: 'Telefonul nu e înregistrat pe numărul ăsta.' } };
@@ -3090,7 +3103,7 @@ async function legitimatieTel(request, env) {
   if (!_legitPentru(cfg, nr)) return { status: 403, corp: { ok: false, eroare: 'Verificarea nu e pornită pentru tine.' } };
   if (v && v.la) return { status: 200, corp: stare() };
   if (!(await _limitaZi(env, 'legit', nr, 12))) return { status: 429, corp: { ok: false, eroare: 'Prea multe încercări azi. Încearcă mâine.' } };
-  const citit = { numere: (Array.isArray(c.numere) ? c.numere : []).map(x => String(x).replace(/\D/g, '').slice(0, 8)).filter(Boolean).slice(0, 12), card: c.card === true, nume: _legitNumeCurat(c.numeCitit) };   // [16.18] + numele citit
+  const citit = { numere: (Array.isArray(c.numere) ? c.numere : []).map(x => String(x).replace(/\D/g, '').slice(0, 8)).filter(Boolean).slice(0, 12), card: c.card === true, nume: _legitNumeCurat(c.numeCitit), ...(op === 'trimite' && c.fluturas === true ? { fluturas: true } : {}) };   // [22.2] fluturas = poza e a fluturașului · [16.18] + numele citit
   if (op === 'automat') {
     // telefonul a găsit numărul exact pe card (și textul „card de identitate” / STB)
     if (!citit.numere.includes(nr) || !citit.card) return { status: 400, corp: { ok: false, eroare: 'Citirea nu se potrivește.' } };
@@ -3109,7 +3122,7 @@ async function legitimatieTel(request, env) {
     await _fbPut(env, `${LEGIT_AST}/${nr}`, { la: Date.now(), dev: dev.slice(0, 12), d: dev, poza: p, citit, plat: _pt(c.plat || '', 20) });
     await _fbPut(env, `${LEGIT_REF}/${nr}`, null).catch(() => {});
     // [16.32] adminul află pe loc
-    await _anuntaAdminii(env, '🪪 Legitimație de verificat', `${nr} a trimis poza legitimației. Atinge ca s-o vezi.`, 'legit', './?deschide=legit').catch(() => 0);
+    await _anuntaAdminii(env, citit.fluturas ? '🧾 Fluturaș de verificat' : '🪪 Legitimație de verificat', `${nr} a trimis poza ${citit.fluturas ? 'fluturașului' : 'legitimației'}. Atinge ca s-o vezi.`, 'legit', './?deschide=legit').catch(() => 0);
     return { status: 200, corp: { ...stare(), asteapta: true, refuz: null } };
   }
   return { status: 400, corp: { ok: false, eroare: 'Operație necunoscută' } };
@@ -6678,8 +6691,9 @@ async function conversatie(request, env) {
   else { const bt = await _dispBlocat(env, dev).catch(() => null); blocatAici = !!(bt && String(bt.nr) === nr); }
   if (!_reg && !blocatAici) return { status: 403, corp: { ok: false, eroare: 'Telefonul nu e înregistrat pe numărul ăsta.' } };
   let cv; try { cv = await _convIa(env, nr); } catch (e) { return { status: 503, corp: { ok: false, eroare: 'Nu am putut citi mesajele. Încearcă din nou.' } }; }
-  // [7.0] colegul și-a închis conversația: vede doar ce vine după
-  const inchisC = Number(cv && cv.inchisC) || 0;
+  const blocLegit = _reg && !blocatAici && !!c.bloc && await _legitEBlocat(env, nr).catch(() => false);   // [22.2]
+  // [7.0] colegul și-a închis conversația: vede doar ce vine după · [22.2] pe ecranul de blocare o vede toată
+  const inchisC = blocLegit ? 0 : Number(cv && cv.inchisC) || 0;
   const mesaje = _convMesaje(cv).filter(x => x.la > inchisC), cititC = Number(cv && cv.cititC) || 0;
   if (c.actiune === 'inchide') {
     await _fbPut(env, `${CONV}/${nr}/inchisC`, Date.now()).catch(() => {});
@@ -6692,11 +6706,11 @@ async function conversatie(request, env) {
     return { status: 200, corp: { ok: true, tip: f.tip, nume: f.nume, d: f.d } };
   }
   const deLaAdmin = mesaje.filter(x => x.de === 'a');
-  const deschisa = deLaAdmin.length > 0 || blocatAici;   // [15.07]
+  const deschisa = deLaAdmin.length > 0 || blocatAici || blocLegit;   // [15.07]
   if (c.actiune === 'stare') {
     // [4.0] + ultimul mesaj, ca telefonul să știe dacă a apărut ceva nou fără să aducă tot firul
     const ult = deLaAdmin.length ? mesaje[mesaje.length - 1] : null;
-    return { status: 200, corp: { ok: true, total: deschisa ? mesaje.length : 0, blocat: blocatAici, necitite: deLaAdmin.filter(x => x.la > cititC).length,
+    return { status: 200, corp: { ok: true, total: deschisa ? mesaje.length : 0, blocat: blocatAici, ...(blocatAici || blocLegit ? { poate: true } : {}), necitite: deLaAdmin.filter(x => x.la > cititC).length,
       ultim: ult ? ult.la : 0, ultimDe: ult ? ult.de : '', ultimText: ult ? (String(ult.t || '') || (ult.f ? '📎 ' + ult.f.nume : '')).slice(0, 120) : '' } };
   }
   if (c.actiune === 'citeste') {
@@ -7444,8 +7458,8 @@ async function _rezContext(env, c) {
   if (a === 'legitDecide') {
     const nr = nrCurat(c.nr), d = String(c.decizie || ''); if (!nr) return null;
     const ci = await g(`${LEGIT_AST}/${nr}/citit.json`) || {};
-    const citat = (Array.isArray(ci.numere) && ci.numere.length ? 'pe card: ' + ci.numere.slice(0, 4).join(', ') : 'pe card nu s-a citit niciun număr') + (ci.nume ? ' · ' + ci.nume : '');
-    if (d === 'ok') return { fel: 'ok', nr, ce: 'legitimație verificată din poză', citat: _rzT(citat, 100) };
+    const citat = ci.fluturas ? 'poză cu fluturașul' : (Array.isArray(ci.numere) && ci.numere.length ? 'pe card: ' + ci.numere.slice(0, 4).join(', ') : 'pe card nu s-a citit niciun număr') + (ci.nume ? ' · ' + ci.nume : '');
+    if (d === 'ok') return { fel: 'ok', nr, ce: ci.fluturas ? 'verificat cu fluturașul' : 'legitimație verificată din poză', citat: _rzT(citat, 100) };
     if (d === 'alta') return { fel: 'alta', nr, ce: 'legitimație — i s-a cerut altă poză', citat: _rzT(citat, 100) };
     if (d === 'nu') return { fel: 'nu', nr, ce: 'legitimație — poza nu era a lui, telefonul scos de pe număr', citat: _rzT(citat, 100) };
     return null;
