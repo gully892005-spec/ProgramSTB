@@ -228,7 +228,8 @@ async function trimitePush(sub, text, optiuni, vapid) {
       'Urgency': (optiuni && optiuni.urgency) || 'normal',
       'Authorization': `vapid t=${token}, k=${vapid.publicKey}`
     },
-    body: corp
+    body: corp,
+    signal: AbortSignal.timeout(10000)   // [22.6] un telefon la care serverul de push nu răspunde nu mai ține pe loc alertele celorlalți
   });
 
   if (!r.ok) {
@@ -463,13 +464,12 @@ async function trimiteTure(env, toti, numere, now, vapid) {
         if (d2 < -2.5 || d2 >= INTARZIERE_MAX) continue;
         const mc = `${t.data}_${t.start}_${cat}`;
         if (trimiseDeja.includes(mc)) continue;
+        if (inainteDeAbonare(u, t2)) continue;   // [22.6] s-a abonat după ce trecuse alerta asta; următoarea a aceleiași ture vine la timp (înainte aștepta până la 30 de minute)
         minBefore = cat; tinta = t2; marcaj = mc;
         break;
       }
       if (marcaj === null) continue;
 
-      // s-a abonat după ce trecuse momentul reminderului
-      if (inainteDeAbonare(u, tinta)) continue;
       return { nr, u, t, startMs, minBefore, tinta, marcaj, trimiseDeja };
 
     }
