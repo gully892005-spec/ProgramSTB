@@ -5287,6 +5287,24 @@ async function _gpsMinut(env) {
       if (rr) v.r = rr;
       const L = F[rr] || null;
       const gol = v.ts && dt >= 6 * 60;
+      // [22.0] A DORMIT LÂNGĂ ȘINE — la Alexandria, Militari, București Noi (și uneori la celelalte) tramvaiul stă noaptea la câțiva metri de șine: serverul îl
+      // credea tot „pe linie”, dimineața n-avea oră de ieșire și rămânea fără tură (29.12: 3872 și 3878 pe 32, 3821 pe 25, 151 și 288 pe 53). Nemișcat 2 ore în
+      // zona unui depou (sau fără semnal de atunci) = e în depou; ieșirea se scrie apoi ca de obicei.
+      if (v.s === 'L' && v.ts) {
+        const dz = _gpsDepou(S, v.la, v.lo), px = v.lo * GPS_GX, py = v.la * GPS_GY;
+        if (!dz) delete v.sd;
+        else {
+          if (!Array.isArray(v.sd) || Math.hypot(v.sd[0] - px, v.sd[1] - py) > 150) v.sd = [Math.round(px), Math.round(py), v.ts];
+          // fără semnal ziua și revenit în altă parte: poate doar trecea pe lângă depou, nu se scrie nimic
+          if (o.ts - v.sd[2] >= 2 * 3600 && (_gpsZi(v.sd[2]) !== z || _gpsDepou(S, o.la, o.lo) === dz)) {
+            const de = v.sd[2];
+            if (v.c) { v.cev[2] = Math.max(v.ca, Math.min(v.cd, de)); ev(_gpsZi(v.ca), k, v.ca.toString(36) + 'C', v.cev); v.c = ''; }
+            v.s = 'D'; v.dn = dz; v.intr = _gpsZi(de) === z ? de : 0; v.dx = v.sd[0]; v.dy = v.sd[1]; v.pi = 0; v.off = 0; v.og = 0; delete v.sd; delete v.cq;
+            if (v.intr && !v.dd) v.dd = dz;
+            ev(_gpsZi(de), k, de.toString(36) + 'R', ['R', de, dz, 1, _gpsZi(de) === z ? Math.round((v.km || 0) / 100) : null]);   // 1 = ora e aproximativă
+          }
+        }
+      } else delete v.sd;
       if (L) _gpsSens(L, rr, v, o.la, o.lo, dt);   // [19.7]
       // km
       const kmIn = v.km || 0;   // [20.1]
@@ -5304,7 +5322,8 @@ async function _gpsMinut(env) {
           // (208 pe 23.12: stătea lângă șine de la 00:09 și a plecat pe la 04:10; ieșirea era scrisă la 00:09)
           // [20.1] prima poziție de pe linie poate fi la câteva sute de metri de poartă: ieșirea se socotește înapoi, după drumul făcut pe șine (~16 km/h),
           // dar nu înainte de ultima poziție din depou; km se numără tot de la poartă (Victoria → Banu Manta apărea 0,6 km, sunt 1,3)
-          if (!v.pi || gol) { const dr = gol || !v.ts ? 0 : Math.max(0, drept - _gpsLaSine(F, v.lo * GPS_GX, v.la * GPS_GY)); v.pi = dr ? Math.max(v.ts, o.ts - Math.round(dr / 4.5)) : o.ts; v.pq = Math.round((v.km || 0) - Math.min((v.km || 0) - kmIn, dr)); v.pg = gol ? 1 : 0; v.pm = [Math.round(x), Math.round(y), 0]; }
+          if (!v.pi || gol) { const dr = !v.ts ? 0 : gol ? drept : Math.max(0, drept - _gpsLaSine(F, v.lo * GPS_GX, v.la * GPS_GY));   // [22.0] și după un gol: 163 pe 29.12, văzut abia la Unirii, „ieșea” la 04:49 în loc de 04:40
+            v.pi = dr ? Math.max(v.ts, o.ts - Math.round(dr / 4.5)) : o.ts; v.pq = Math.round((v.km || 0) - Math.min((v.km || 0) - kmIn, dr)); v.pg = gol ? 1 : 0; v.pm = [Math.round(x), Math.round(y), 0]; }
           else if (v.pm && Math.hypot(x - v.pm[0], y - v.pm[1]) > 60) delete v.pm;              // a pornit (capătul de la poarta depoului nu mai contează)
           else if (v.pm && !plecat && (v.pm[2] || o.ts - v.pi >= 240)) { v.pi = o.ts; v.pq = Math.round(v.km || 0); v.pg = 0; v.pm[2] = 1; }
           if (plecat) {
@@ -5701,10 +5720,14 @@ const _gpsTuraDin = (dep, tdep, lin) => _gpsTuraProprie(dep, tdep, lin) || ((_GP
 function _gpsAlocZi(zi){
   const D = GPS.D[zi], A = GPS._al = GPS._al || {};
   if(A[zi] && A[zi].D === D) return A[zi].m;
-  const T = _gpsTureZi(zi); if(!D || !D.v || !T.length) return new Map();   // [20.2] fără indicatori n-are ce împărți (altfel se refăcea la fiecare vagon și raportul îngheța)
+  // [22.0] aceeași tură scrisă la două depouri (1/11 și 3/11: oamenii sunt de la Militari, tramvaiul iese din Alexandria) e un singur tramvai: rămâne la depoul
+  // din care iese (pe 29.12, 4007 și 4009 aveau amândouă 3/11)
+  const dN = s => { const n = _gpsCapN(s).replace(/^(depoul|dep) /, '').replace(/ /g, ''); return n === 'bucurestiinoi' ? 'budesti' : n; };
+  const T0 = _gpsTureZi(zi), T = T0.filter(x => { const d = x.s1.dep ? dN(x.s1.dep) : ''; return !d || d === x.dep || !T0.some(y => y.dep === d && y.k === x.k); });
+  if(!D || !D.v || !T.length) return new Map();   // [20.2] fără indicatori n-are ce împărți (altfel se refăcea la fiecare vagon și raportul îngheța)
   // ieșirile din depou ale zilei și începuturile de tură (schimbul 1, sau schimbul 2 care iese din depou)
-  const X = [], U = [];
-  for(const x2 of T){ const c = [[1, x2.s1]]; if(x2.s2 && x2.s2.d) c.push([2, x2.s2]); for(const [n, s] of c){ const st = _gpsHM(s.i), r = _gpsHM(s.r); if(st != null && r != null) U.push({ x: x2, n, st, tk: x2.dep + '|' + x2.k + '|' + n, b: { x: x2, n, r, c: s.cs || s.c || '' } }); } }
+  const X = [], U = [], capS = (x, n) => (n === 1 ? (x.s2 && !x.s2.d && x.s2.c) || x.s1.c : x.s2.c) || '';
+  for(const x2 of T){ const c = [[1, x2.s1]]; if(x2.s2 && x2.s2.d) c.push([2, x2.s2]); for(const [n, s] of c){ const st = _gpsHM(s.i), r = _gpsHM(s.r); if(st != null && r != null) U.push({ x: x2, n, st, tk: x2.dep + '|' + x2.k + '|' + n, b: { x: x2, n, r, c: capS(x2, n) } }); } }   // [22.0] capătul schimbului e cel de la care pleacă schimbul 2 (27: iese la Piața Unirii, schimbul e la Faur)
   for(const [pl, x] of Object.entries(D.v)){
     const t = _gpsTram(pl, x, zi), E = t.E;
     E.forEach((e, i) => {
@@ -5759,7 +5782,11 @@ function _gpsAlocZi(zi){
     const cn = _gpsCapN(u.b.c), q = (ex.Cm || []).filter(c => cn && c[0] === cn && c[1] <= r + 15 && c[2] >= r - 25);
     return !cn ? 0 : q.length ? Math.min(...q.map(c => Math.min(4, Math.max(0, c[1] - r - 1, r - c[2] - 1) * 0.8))) : 2;
   };
-  const pen = (ex, u) => ex.dep === '_' || _gpsTuraProprie(ex.dep, u.x.dep, u.x.lin) ? 0 : _gpsTuraDin(ex.dep, u.x.dep, u.x.lin) ? 5 : 12;   // [16.97] Titan pe linii
+  // [22.0] tura altui depou e ca a lui când: (a) depoul lui n-are deloc ture pe linia asta (27, 4, 23 ale Titanului); (b) din depoul turei n-a ieșit niciun
+  // tramvai pe linia asta (29.12: turele 7, 9, 6, 8 pe 11 ale Bucureștii Noi au ieșit toate din Victoria; din cauza costului, toate turele se mutau cu una)
+  const areL = new Set(T.map(x => x.dep + '|' + x.lin)), iesL = new Set(X.filter(ex => ex.l).map(ex => ex.dep + '|' + ex.l));
+  const caProprie = (dep, tdep, lin) => _gpsTuraProprie(dep, tdep, lin) || (_gpsTuraDin(dep, tdep, lin) && (!areL.has(dep + '|' + lin) || (tdep !== 'titan' && !iesL.has(tdep + '|' + lin))));
+  const pen = (ex, u) => ex.dep === '_' || caProprie(ex.dep, u.x.dep, u.x.lin) ? 0 : _gpsTuraDin(ex.dep, u.x.dep, u.x.lin) ? 5 : 12;   // [16.97] Titan pe linii
   const m = new Map(), luate = new Map(), cost = new Map();   // luate: tura → costul potrivirii · [17.2] cost: ieșirea → costul (pentru Mers live)
   // [16.89] pasul 1 — ordinea: pe o linie, tramvaiele unui depou ies în ordinea turelor, cu cam același avans (drumul până la capăt).
   // Ieșirile (sortate) se pun cap la cap cu turele (sortate), cu avansul comun ales între 0 și 30 min care se potrivește cel mai bine;
@@ -5777,7 +5804,7 @@ function _gpsAlocZi(zi){
     const UT = U.filter(u => u.x.lin === lin && _gpsTuraDin(dep, u.x.dep, lin) && (u.st < 660) === (jum === 'd')).sort((a, b) => a.st - b.st);   // [16.97]
     XE.sort((a, b) => a.em - b.em);
     if(!UT.length) continue;
-    const nX = XE.length, nU = UT.length, sarT = UT.map(u => _gpsTuraProprie(dep, u.x.dep, u.x.lin) ? 6 : 1), SARX = 14, INF = 1e9;
+    const nX = XE.length, nU = UT.length, sarT = UT.map(u => _gpsTuraProprie(dep, u.x.dep, u.x.lin) || (u.x.dep !== 'titan' && caProprie(dep, u.x.dep, u.x.lin)) ? 6 : 1), SARX = 14, INF = 1e9;
     // [18.6] ieșirea aproximativă costă cu 3 mai mult la împărțire: tura o ia întâi vagonul cu ora sigură (pe 41, cele prinse târziu le luau turele)
     let best = null;
     for(let B = -5; B <= 30; B++){
@@ -6033,7 +6060,7 @@ function _gpsAlocZi(zi){
       if(oe ? are(oe) && m.get(oe.k).x !== x : acumM > i2 + 15) continue;
       if(X.some(q => q !== oe && pl(q) !== pl(ex) && are(q) && m.get(q.k).x === x)) continue;   // tura lui o face acum altcineva
       const i0 = ex.em >= _gpsHM(x.s1.r) - 15 ? 2 : 1, s = i0 === 2 ? x.s2 : x.s1;
-      m.set(ex.k, { x, n: i0, r: _gpsHM(s.r), c: s.c || '' }); cost.set(ex.k, 11); if(cost.get(ex0.k) > 12) cost.set(ex0.k, 11);
+      m.set(ex.k, { x, n: i0, r: _gpsHM(s.r), c: capS(x, i0) }); cost.set(ex.k, 11); if(cost.get(ex0.k) > 12) cost.set(ex0.k, 11);
       if(oe){ m.set(oe.k, b); cost.set(oe.k, 8); }
     }
     for(const ex of X){
@@ -6045,7 +6072,7 @@ function _gpsAlocZi(zi){
       if((Object.entries(n).sort((a, b) => b[1] - a[1])[0] || [''])[0] !== x.lin) continue;   // linia pe care merge după ieșire
       if(X.some(q => pl(q) !== pl(ex) && are(q) && m.get(q.k).x === x && (m.get(q.k).n === i0 || (m.get(q.k).n === 1 && cap)))) continue;   // altul îi face tura
       if(intai && X.some(q => pl(q) !== pl(ex) && !are(q) && q.dep === ex.dep && q.em < ex.em && q.em >= Math.min(...(ex0.Rm.length ? ex0.Rm : [ex.em])) && dupa(q) === x.lin && !dimin(q))) continue;   // poate altul a ieșit în locul lui
-      P.push([ex, { x, n: i0, r: _gpsHM(s.r), c: s.c || '' }, ex0]);
+      P.push([ex, { x, n: i0, r: _gpsHM(s.r), c: capS(x, i0) }, ex0]);
     }
     for(const [ex, b, ex0] of P){ m.set(ex.k, b); cost.set(ex.k, 11); if(cost.get(ex0.k) > 12) cost.set(ex0.k, 11); }
   };
