@@ -1136,6 +1136,10 @@ async function _ruleaza(env, programatLa) {
     for (const x of sarb.erori) log('    ' + x);
   }
 
+  const fel = await trimiteFelicitari(env, toti, numere, now, vapid).catch(e => ({ trimise: 0, erori: [String(e && e.message || e)] }));   // [23.1]
+  for (const x of (fel.erori || [])) _rul.erori.push('felicitare · ' + x);
+  if (fel.trimise) log(`Felicitări: ${fel.trimise} notificări trimise`);
+
   const seara = await trimiteSeara(env, toti, numere, now, vapid);
   _rul.seara = seara.trimise || 0;
   for (const x of (seara.erori || [])) _rul.erori.push('seara · ' + x);
@@ -1659,6 +1663,15 @@ export default {
       let r;
       try { r = await legitimatieTel(request, env); } catch (e) { r = { status: 500, corp: { ok: false, eroare: String(e && e.message || e).slice(0, 120) } }; }
       return new Response(JSON.stringify(r.corp), { status: r.status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors } });
+    }
+    if (url.pathname === '/felicitare' || url.pathname === '/felicitare/poza') {   // [23.1] felicitările programate de admin
+      const jsn = (corp, status = 200) => new Response(JSON.stringify(corp), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors } });
+      try {
+        if (url.pathname === '/felicitare') { const r = await felicitareTel(request, env); return jsn(r.corp, r.status); }
+        const p = await _felPoza(env, url.searchParams.get('id'));
+        if (!p) return jsn({ ok: false, eroare: 'Poza nu mai există.' }, 404);
+        return new Response(p.octeti, { headers: { 'Content-Type': p.tip, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=604800, immutable', ...cors } });
+      } catch (e) { return jsn({ ok: false, eroare: String(e && e.message || e).slice(0, 120) }, 500); }
     }
     if (url.pathname === '/dispozitiv') {   // [16.20] dispozitiv nou pe număr: cod, aprobare, legitimație
       let r;
@@ -4089,6 +4102,129 @@ async function _repAmintireAutomata(env, log) {
 }
 
 
+// ══════════════════════════════════════════════════════════════
+// [23.1] 🎉 FELICITĂRI — programate de admin (Mesaje → Felicitări): la toți (Paște, Crăciun…) sau doar celor care își serbează numele
+//   config/felicitari/<id>  { cui:'toti'|'nume', srb, titlu, text, poza, w, h, de, pana, notif, nume:[…], cu:{nr:1}, fara:{nr:1}, creat, deCine, notifGata }
+//   config/felPoze/<id>     { d (base64), tip }     config/felVazut/<id>/<nr> = 1
+// Nodul `config` e închis în regulile Firebase. Numele vine de pe legitimație (sau din agendă, doar dacă adminul l-a bifat).
+// ══════════════════════════════════════════════════════════════
+const FEL = 'config/felicitari', FELP = 'config/felPoze', FELV = 'config/felVazut';
+const _felNorm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/g, '');
+const _felId = x => String(x || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 30);
+const _felData = x => /^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) && !isNaN(new Date(x + 'T12:00:00Z')) ? String(x) : '';
+// Se potrivește numele? Pe legitimație numele de familie e primul („Popescu Ion”), iar Gheorghe, Andrei, Vasile sunt și nume de familie:
+// sigur = găsit la prenume; altfel (primul cuvânt sau numele din agendă) e doar o propunere, pe care o bifează adminul.
+function _felPotriveste(lista, card, agenda) {
+  const L = new Set(lista), cauta = (t, dela) => { const w = String(t || '').trim().split(/\s+/).slice(dela).flatMap(x => x.split('-')); return w.find(x => L.has(_felNorm(x))) || ''; };
+  const frumos = x => x ? _legitNumeFrumos(x) : '', c = _legitNumeCurat(card), maiMulte = c.split(' ').length > 1;
+  const pre = cauta(c, maiMulte ? 1 : 0); if (pre) return { prenume: frumos(pre), sigur: true };
+  const alt = cauta(c, 0) || cauta(_legitNumeCurat(agenda), 0); return alt ? { prenume: frumos(alt), sigur: false } : null;
+}
+const _felPrimeste = (f, nr, p) => !!p && (p.sigur ? !(f.fara && f.fara[nr]) : !!(f.cu && f.cu[nr]));
+// toți colegii care se potrivesc cu numele date
+async function _felCauta(env, lista) {
+  const [V, A, P] = await Promise.all([getJSON(urlBroadcast(env, `${VERIF}.json`)), getJSON(urlBroadcast(env, 'agenda.json')), getJSON(_urlShallow(env, 'proprietar.json'))]);
+  const rez = [];
+  for (const nr of Object.keys(P || {})) {
+    const card = String((V && V[nr] && V[nr].numeCard) || ''), ag = String((A && A[nr] && A[nr].nume) || ''), p = _felPotriveste(lista, card, ag);
+    if (p) rez.push({ nr, nume: card || ag, prenume: p.prenume, sigur: p.sigur });
+  }
+  return rez.sort((a, b) => (b.sigur - a.sigur) || a.nume.localeCompare(b.nume, 'ro'));
+}
+const _felPune = (t, prenume) => String(t || '').replace(/\s*\{nume\}/gi, m => prenume ? (m.startsWith('{') ? '' : ' ') + prenume : '');
+// POST /felicitare { nr?, dev?, vazute:[…] } → felicitările de azi pentru telefonul ăsta · { op:'vazut', id } → numărăm câți au văzut-o
+let _felMem = null;
+async function felicitareTel(request, env) {
+  if (request.method !== 'POST') return { status: 405, corp: { ok: false, eroare: 'Doar POST' } };
+  let c; try { c = await request.json(); } catch (e) { return { status: 400, corp: { ok: false, eroare: 'JSON invalid' } }; }
+  const nr = nrCurat(c && c.nr), dev = String((c && c.dev) || '').replace(/[^a-zA-Z0-9-]/g, '').slice(0, 64);
+  if (!_felMem || Date.now() - _felMem.la > 60000) _felMem = { la: Date.now(), d: await getJSON(urlBroadcast(env, FEL + '.json')) || {} };
+  const D = _felMem.d;
+  if (c.op === 'vazut') {
+    const id = _felId(c.id); if (D[id] && await _dispInregistrat(env, nr, dev)) await _fbPut(env, `${FELV}/${id}/${nr}`, 1);
+    return { status: 200, corp: { ok: true } };
+  }
+  const azi = _aziRo(), vaz = new Set((Array.isArray(c.vazute) ? c.vazute : []).map(String));
+  const L = Object.entries(D).filter(([id, f]) => f && f.de <= azi && azi <= f.pana && !vaz.has(id)).sort((a, b) => (a[1].creat || 0) - (b[1].creat || 0)), out = [];
+  let eu = null;
+  for (const [id, f] of L) {
+    let prenume = '';
+    if (f.cui === 'nume') {
+      // numele îl primește doar telefonul înregistrat pe numărul lui
+      if (!eu) eu = (nr && dev && await _dispInregistrat(env, nr, dev)) ? { card: await getJSON(urlBroadcast(env, `${VERIF}/${nr}/numeCard.json`)), ag: await getJSON(urlBroadcast(env, `agenda/${nr}/nume.json`)) } : { nu: true };
+      const p = eu.nu ? null : _felPotriveste(f.nume || [], eu.card, eu.ag); if (!_felPrimeste(f, nr, p)) continue;
+      prenume = p.prenume;
+    }
+    out.push({ id, cui: f.cui, titlu: _felPune(f.titlu, prenume), text: _felPune(f.text, prenume), poza: f.poza ? '/felicitare/poza?id=' + id : '', w: f.w || 0, h: f.h || 0 });
+  }
+  return { status: 200, corp: { ok: true, f: out.slice(0, 5) } };
+}
+async function _felPoza(env, idB) {
+  const id = _felId(idB); if (!id) return null;
+  const p = await getJSON(urlBroadcast(env, `${FELP}/${id}.json`)); if (!p || !p.d) return null;
+  const b = atob(p.d), o = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) o[i] = b.charCodeAt(i);
+  return { octeti: o, tip: ['image/jpeg', 'image/png', 'image/webp'].includes(p.tip) ? p.tip : 'image/jpeg' };
+}
+async function _felSterge(env, id) { await _fbPatch(env, '', { [`${FEL}/${id}`]: null, [`${FELP}/${id}`]: null, [`${FELV}/${id}`]: null }); _felMem = null; }
+async function _felAdmin(env, c) {
+  const nu = (eroare, status = 400) => ({ status, corp: { ok: false, eroare } });
+  const nume = [...new Set((Array.isArray(c.nume) ? c.nume : []).map(_felNorm).filter(x => x.length >= 2))].slice(0, 60);
+  if (c.actiune === 'felicitareCauta') return { status: 200, corp: { ok: true, lista: nume.length ? await _felCauta(env, nume) : [] } };
+  if (c.actiune === 'felicitareSterge') { const id = _felId(c.id); if (!id) return nu('Lipsește felicitarea.'); await _felSterge(env, id); return { status: 200, corp: { ok: true } }; }
+  if (c.actiune === 'felicitariLista') {
+    const [D, V] = await Promise.all([getJSON(urlBroadcast(env, FEL + '.json')), getJSON(urlBroadcast(env, FELV + '.json')).catch(() => null)]);
+    const azi = _aziRo(), prag = _dataPlusZile(azi, -60), lista = [];
+    for (const [id, f] of Object.entries(D || {})) {
+      if (!f || !f.pana || f.pana < prag) { await _felSterge(env, id).catch(() => {}); continue; }   // terminate de peste 60 de zile
+      lista.push({ id, cui: f.cui, srb: f.srb || '', titlu: f.titlu || '', text: f.text || '', poza: f.poza ? '/felicitare/poza?id=' + id : '', de: f.de, pana: f.pana, notif: !!f.notif, colegi: f.colegi || 0, vazut: Object.keys((V && V[id]) || {}).length });
+    }
+    return { status: 200, corp: { ok: true, azi, lista: lista.sort((a, b) => (a.pana < azi) - (b.pana < azi) || (a.de < b.de ? -1 : 1)) } };
+  }
+  // felicitarePune
+  const cui = c.cui === 'nume' ? 'nume' : 'toti', titlu = _txt(c.titlu, 80), text = String(c.text || '').replace(/[\u0000-\u0009\u000b-\u001f]/g, ' ').trim().slice(0, 400), de = _felData(c.de), pana = _felData(c.pana), azi = _aziRo();
+  if (!de || !pana) return nu('Alege zilele când să apară.');
+  if (pana < de) return nu('Ultima zi e înaintea primei zile.');
+  if (pana < azi) return nu('Zilele alese au trecut.');
+  if (_dataPlusZile(de, 31) < pana) return nu('Cel mult o lună pentru o felicitare.');
+  if (cui === 'nume' && !nume.length) return nu('Scrie măcar un nume.');
+  let p = null;
+  if (c.poza) {
+    p = _convFisierValid(c.poza); if (!p || p.eroare || p.tip === 'application/pdf') return nu((p && p.eroare) || 'Poza nu e bună.');
+    if (p.d.length > 1600000) return nu('Poza e prea mare.');
+  }
+  if (!p && !titlu && !text) return nu('Pune o poză sau scrie un text.');
+  if (Object.keys(await getJSON(_urlShallow(env, FEL + '.json')).catch(() => null) || {}).length >= 60) return nu('Sunt deja 60 de felicitări. Șterge din cele vechi.');
+  const nrs = x => Object.fromEntries((Array.isArray(x) ? x : []).map(nrCurat).filter(Boolean).slice(0, 500).map(n => [n, 1]));
+  const id = _felId(_id12()), f = { cui, titlu, text, de, pana, notif: c.notif === true, creat: Date.now(), deCine: _txt(c.eu || c.deCine, 40), srb: _txt(c.srb, 40) };
+  if (cui === 'nume') { f.nume = nume; f.cu = nrs(c.cu); f.fara = nrs(c.fara); f.colegi = (await _felCauta(env, nume)).filter(x => _felPrimeste(f, x.nr, x)).length; }
+  if (p) { await _fbPut(env, `${FELP}/${id}`, { d: p.d, tip: p.tip }); Object.assign(f, { poza: 1, w: p.w, h: p.h }); }
+  await _fbPut(env, `${FEL}/${id}`, f); _felMem = null;
+  return { status: 200, corp: { ok: true, id, colegi: f.colegi || 0 } };
+}
+// Notificarea (doar dacă adminul a pornit-o): în prima zi, între 09:00 și 12:00, o singură dată de om
+async function trimiteFelicitari(env, toti, numere, now, vapid) {
+  if (now.minute < 9 * 60 || now.minute >= 12 * 60) return { trimise: 0 };
+  const D = await getJSON(urlBroadcast(env, FEL + '.json')).catch(() => null) || {};
+  let trimise = 0; const erori = [];
+  for (const [id, f] of Object.entries(D)) {
+    if (!f || !f.notif || f.notifGata || f.de !== now.data) continue;
+    const cine = f.cui === 'nume' ? Object.fromEntries((await _felCauta(env, f.nume || [])).filter(x => _felPrimeste(f, x.nr, x)).map(x => [x.nr, x.prenume])) : null;
+    const marcaje = {}; let rest = 0;
+    await peGrupuri(numere.filter(n => !cine || cine[n]), async nr => {
+      const u = toti[nr]; if (!u || !abonamentele(u).length || (u.felTrimise && u.felTrimise[id])) return;
+      if (inainteDeAbonare(u, momentulZilei(now.data, 9 * 60))) return;
+      const pren = cine ? cine[nr] : '';
+      try {
+        const rz = await trimiteToate(env, nr, u, JSON.stringify({ title: '🎉 ' + (_felPune(f.titlu, pren) || 'La mulți ani!'), body: _felPune(f.text, pren) || 'Deschide aplicația: ai o felicitare.', tag: 'fel-' + id, url: './' }), { TTL: 43200, urgency: 'normal' }, vapid);
+        if (rz.amanat) rest++;
+        if (rz.trimise) { marcaje[`${nr}/felTrimise/${id}`] = 1; trimise++; }
+      } catch (e) { rest++; if (erori.length < 3) erori.push(`${nr}: ${e.statusCode || '-'} ${e.message || e}`); }
+    });
+    await _marcajeScrie(env, 'push', marcaje);
+    if (!rest) await _fbPut(env, `${FEL}/${id}/notifGata`, 1).catch(() => {});
+  }
+  return { trimise, erori };
+}
 // ══════════════════════════════════════════════════════════════
 // [1.2] BANDA DE AVERTIZARE · ORE GREȘITE · FOI TRIMISE DE COLEGI · COLEGI NOI
 // ══════════════════════════════════════════════════════════════
@@ -7368,6 +7504,7 @@ function _adm2Detaliu(c) {
     case 'nrCorect': return String(c.nr || '');
     case 'legitScoate': return (Array.isArray(c.numere) ? c.numere : []).join(', ');   // [21.6]
     case 'stergeDepouDinBackup': return (Array.isArray(c.deps) ? c.deps : [c.dep]).join(', ');
+    case 'felicitarePune': return _txt(c.srb || c.titlu || c.text || 'poză', 80);   // [23.1]
     case 'anunt': case 'anuntEcran': return _txt(c.titlu || c.text || c.mesaj, 80);
     case 'mesajAdminCitit': return c.raspuns ? 'răspuns' : '';
     case 'legitDecide': return String(c.decizie || '');   // [16.33] ok / alta / nu
@@ -7488,7 +7625,7 @@ async function _rezLista(env) {
   return lista.slice(0, 60);
 }
 // Acțiuni care doar citesc: nu intră în jurnal.
-const ADM2_CITIRE = new Set(['telefoaneBlocate', 'verifica', 'cineSunt', 'jetoane', 'indicatoriLista', 'indicatoriMele', 'repStare', 'anunturiCitite',
+const ADM2_CITIRE = new Set(['telefoaneBlocate', 'verifica', 'cineSunt', 'jetoane', 'indicatoriLista', 'indicatoriMele', 'repStare', 'anunturiCitite', 'felicitariLista', 'felicitareCauta',
   'raportOreLista', 'raportOrePoza', 'legitLista', 'trimiteriLista', 'trimiteFisier', 'repIncarcateLista', 'repIncarcatFisier', 'colegiNoi', 'eroriLista', 'mesajeAdminLista', 'convLista', 'convCiteste', 'convFisier',
   'repartitori', 'programeLuni', 'asteptareLista', 'nrAprobate', 'statsToate', 'securitate', 'alerteNrLista', 'nrLegate', 'istTel', 'adminNotif', 'adminNotifProba', 'utilizatori', 'rezumatBaza', 'copiiBackup',
   'dispozitive', 'dispLegitLista', 'dispLegitPoza', 'respinseLista', 'respinseToate', 'arhive', 'agenda', 'legitNever', 'toateDispozitivele', 'cauta', 'fisa', 'programBrut', 'blocati', 'depouriStraine', 'convStare', 'rezolvateLista', 'chatCine', 'rulareStare', 'echipajeZile', 'gpsZi']);
@@ -8591,6 +8728,8 @@ async function admin(request, env) {
       const creat = await r.json().catch(() => ({}));
       return { status: 200, corp: { ok: true, id: creat.name || null } };
     }
+
+    case 'felicitarePune': case 'felicitariLista': case 'felicitareSterge': case 'felicitareCauta': return await _felAdmin(env, cerere);   // [23.1]
 
     case 'anuntEcranSterge': {
       const id = String(cerere.id || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
