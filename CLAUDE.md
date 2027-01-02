@@ -32,6 +32,11 @@ Regulile date de autor — se aplică peste tot (tramvai și autobuz, zi de lucr
 4. Se verifică fiecare tur: duratele calculate din ore trebuie să dea exact coloanele „sch 1” / „sch 2” de pe foaie. Dacă nu se potrivesc, s-a citit greșit o cifră.
 5. „sâmbătă + duminică” scris pe foaie = aceleași ore la sâmbătă și duminică.
 
+### Citirea din poză (în aplicație, din 23.5)
+Adminul poate încărca direct poza foii (Indicatori noi, editorul autobazei sau „📷 Citește poza” la fișierele primite). Codul: `PozInd` (găsește tabelele și citește căsuțele) și funcțiile `poza…` din `index.html`. Poza rămâne în telefon.
+- Regula de bază: **nicio oră greșită fără întrebare**. Ce nu e confirmat (de sch 1 / sch 2, de mai multe citiri la fel sau de ora din aplicație) se întreabă; tururile care lipsesc de pe foaie se scot doar după ce confirmă omul.
+- Iese același fișier ca mai jos, care trece prin „Revizuiește” și „Publică”. Nu se publică niciodată singur.
+
 ### Fișierul pentru autobuze (se încarcă din panou: ⏱ Indicatori → 📥 Indicatori noi)
 ```json
 { "tip": "ore-autobaza", "baza": "giurgiului", "de": "2026-11-21", "scoate": true,

@@ -8325,9 +8325,9 @@ function _ieDeseneaza(){
     <div id="ie-scroll" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 14px 110px;">
       <!-- [16.69] data se alege la sfârșit, la „Publică” -->
       ${IE.tip === 'ore' && IE.rol === 'admin' ? `<div style="display:flex;gap:8px;align-items:center;margin:0 0 12px;">
-          <button onclick="document.getElementById('ie-pdf').click()" style="padding:9px 14px;border-radius:10px;border:1.5px solid rgba(96,165,250,0.6);background:rgba(96,165,250,0.08);color:#60a5fa;font-size:0.7rem;font-weight:900;cursor:pointer;">📄 Din PDF</button>
-          <div style="flex:1;font-size:0.54rem;color:#64748b;line-height:1.4;">PDF-ul „Indicatori ore" din programul STB. Ce diferă intră în ciornă, ca să verifici.</div>
-          <input type="file" id="ie-pdf" accept=".pdf,application/pdf,.json,application/json" style="display:none" onchange="_iePdf(this)"></div>` : ''}
+          <button onclick="document.getElementById('ie-pdf').click()" style="padding:9px 14px;border-radius:10px;border:1.5px solid rgba(96,165,250,0.6);background:rgba(96,165,250,0.08);color:#60a5fa;font-size:0.7rem;font-weight:900;cursor:pointer;white-space:nowrap;">📄 PDF sau 📷 poză</button>
+          <div style="flex:1;font-size:0.54rem;color:#64748b;line-height:1.4;">PDF-ul „Indicatori ore" sau o poză cu foaia. Ce diferă intră în ciornă, ca să verifici.</div>
+          <input type="file" id="ie-pdf" multiple accept=".pdf,application/pdf,.json,application/json,image/*" style="display:none" onchange="_iePdf(this)"></div>` : ''}
       ${IE.pdfRap ? IE.pdfRap : ''}
       ${IE.tip === 'ore' ? `<input id="ie-cauta" type="search" inputmode="numeric" placeholder="🔎 Caută linia (ex. 335)" value="${esc(IE.cauta)}" oninput="IE.cauta=this.value;_ieDeseneaza();setTimeout(()=>{const e=document.getElementById('ie-cauta');if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length);}},0)"
         style="width:100%;background:#111827;border:1px solid #1e2d47;border-radius:10px;padding:10px 12px;color:#e2e8f0;font-size:0.8rem;margin-bottom:8px;">` : ''}
@@ -8563,7 +8563,8 @@ function _ieTurScoate(k){
 // ── [v11.36] PDF-ul cu indicatorii: compară cu ce e acum și pune diferențele în ciornă ──
 async function _iePdf(inp){
   const f = inp && inp.files && inp.files[0]; if(!f) return;
-  inp.value = '';
+  const _toate = [...inp.files]; inp.value = '';
+  if(/^image\//.test(f.type) || /\.(jpe?g|png|webp|heic)$/i.test(f.name)){ pozaDeschide({ dep:IE.dep, baza:IE.baza || '', fisiere:_toate }); return; }   // [23.5]
   IE.pdfRap = `<div style="background:#0f1626;border:1px solid #1e2d47;border-radius:12px;padding:12px;margin-bottom:12px;font-size:0.66rem;color:#94a3b8;">⏳ Citesc ${esc(f.name)}…</div>`;
   _ieDeseneaza();
   let rez;
@@ -8579,7 +8580,7 @@ async function _iePdf(inp){
   else try{ const _pg = await repPdfPagini(f); rez = IndPdf.citeste(_pg); if(!rez.n){ const z = ZilPdf.citeste(_pg); if(z.n) rez = z; } }   // [11.5] și repartizarea zilnică
   catch(e){ IE.pdfRap = _iePdfCard('#f87171', '✕ Nu am putut citi PDF-ul: ' + esc(e.message || e)); _ieDeseneaza(); return; }
   if(!rez.n){
-    IE.pdfRap = _iePdfCard('#f87171', '✕ N-am găsit ture în PDF. Merge cu PDF-ul „Indicatori ore" sau cu repartizarea zilnică, scoase din calculator (nu cu poze sau scanări).');
+    IE.pdfRap = _iePdfCard('#f87171', '✕ N-am găsit ture în PDF. Merge cu PDF-ul „Indicatori ore" sau cu repartizarea zilnică, scoase din calculator. Dacă foaia e scanată, încarcă o poză cu ea.');
     _ieDeseneaza(); return;
   }
   // de la ce autobază pare foaia (după turele care există deja)
@@ -8936,7 +8937,7 @@ function _tabDep(dep, we, iso){ const db = _dbDepou(dep); if(!db) return {}; try
 function _htmlTabIndicatori(){
   return `
     <button onclick="indNouDeschide()" style="width:100%;padding:13px;border-radius:12px;border:none;background:#22d3a5;color:#04261d;font-size:0.8rem;font-weight:900;">📥 Încarcă indicatori noi</button>
-    <div style="font-size:0.56rem;color:#64748b;text-align:center;margin:5px 0 12px;">PDF-ul „Indicatori ore” sau fișierul de la Claude</div>
+    <div style="font-size:0.56rem;color:#64748b;text-align:center;margin:5px 0 12px;">PDF-ul „Indicatori ore”, o poză cu foaia sau fișierul de la Claude</div>
     <div id="parc-card"></div>
     <div id="indt-reorg"></div>
     <div id="inda-corp"></div>
@@ -9355,8 +9356,8 @@ function _indwDeseneaza(){
     <div style="flex:1;overflow-y:auto;padding:0 16px 24px;">
       <div style="font-size:0.6rem;color:#94a3b8;font-weight:800;">Depoul</div>
       <select id="indw-dep" onchange="INW.dep=this.value" style="width:100%;margin-top:4px;${_ST}"><option value="">— alege depoul —</option>${_TMP_DEP.map(d => `<option value="${d}" ${INW.dep === d ? 'selected' : ''}>${esc(_depN(d))}</option>`).join('')}<optgroup label="Autobuze / troleibuze — autobaza">${Object.entries(_autobaze()).map(([b, n]) => `<option value="bus:${esc(b)}" ${INW.dep === 'bus:' + b ? 'selected' : ''}>🚌 ${esc(n)}</option>`).join('')}</optgroup></select>
-      <label style="display:block;margin-top:10px;padding:12px;border-radius:12px;border:1.5px dashed #22d3a5;color:#22d3a5;font-size:0.72rem;font-weight:900;text-align:center;cursor:pointer;">📄 Încarcă PDF-ul sau fișierul de la Claude
-        <input type="file" accept=".pdf,.json,application/pdf,application/json" style="display:none" onchange="indwFisier(this)"></label>
+      <label style="display:block;margin-top:10px;padding:12px;border-radius:12px;border:1.5px dashed #22d3a5;color:#22d3a5;font-size:0.72rem;font-weight:900;text-align:center;cursor:pointer;">📄 Încarcă PDF-ul, poza sau fișierul de la Claude
+        <input type="file" multiple accept=".pdf,.json,application/pdf,application/json,image/*" style="display:none" onchange="indwFisier(this)"></label>
       <div id="indw-rez">${rez}</div>
       <div style="font-size:0.6rem;color:#94a3b8;font-weight:800;margin-top:14px;">Cât țin?</div>
       <div style="display:flex;gap:5px;margin-top:6px;">${seg('def', 'Definitivi')}${seg('per', 'Pe o<br>perioadă')}${seg('ord', 'Până la<br>nou ordin')}</div>
@@ -9368,11 +9369,12 @@ function _indwDeseneaza(){
       <label style="display:flex;gap:7px;align-items:flex-start;font-size:0.62rem;color:#cbd5e1;margin-top:10px;line-height:1.45;"><input type="checkbox" ${INW.reorg ? 'checked' : ''} onchange="INW.reorg=this.checked" style="margin-top:2px;"><span>Face parte dintr-o <b style="color:#fbbf24;">reorganizare</b> (mai multe depouri, aceeași dată) — o pune în lista de urmărire</span></label>
       <button onclick="indwContinua()" style="width:100%;margin-top:14px;padding:13px;border-radius:12px;border:none;background:#22d3a5;color:#04261d;font-size:0.76rem;font-weight:900;">Vezi ce se schimbă →</button>
       <div id="indw-st" style="font-size:0.62rem;margin-top:6px;color:#f87171;"></div>
-      <div style="font-size:0.58rem;color:#94a3b8;line-height:1.55;margin-top:14px;">📷 <b>Ai doar poze?</b> Mi le trimiți mie (Claude) și îți dau fișierul gata făcut — îl încarci aici.<br>🚌 La <b>autobuze</b> alegi sus autobaza și încarci PDF-ul (indicatori sau repartizarea zilnică) ori fișierul de la Claude.</div>
+      <div style="font-size:0.58rem;color:#94a3b8;line-height:1.55;margin-top:14px;">📷 <b>Ai doar poze?</b> Încarcă poza aici: aplicația o citește în telefon și te întreabă unde nu e sigură.<br>🚌 La <b>autobuze</b> alegi sus autobaza și încarci PDF-ul (indicatori sau repartizarea zilnică) ori fișierul de la Claude.</div>
     </div>`;
 }
 async function indwFisier(inp){
-  const f = inp.files && inp.files[0]; inp.value = ''; if(!f) return;
+  const f = inp.files && inp.files[0], _toate = [...(inp.files || [])]; inp.value = ''; if(!f) return;
+  if(/^image\//.test(f.type) || /\.(jpe?g|png|webp|heic)$/i.test(f.name)){ const d = document.getElementById('indw-dep')?.value || INW.dep || ''; pozaDeschide({ dep:/^bus:/.test(d) ? 'autobuze' : d, baza:/^bus:/.test(d) ? d.slice(4) : '', fisiere:_toate }); return; }   // [23.5]
   const box = document.getElementById('indw-rez'); if(box) box.innerHTML = '<div style="font-size:0.62rem;color:#94a3b8;margin-top:8px;">Se citește…</div>';
   try{
     let r;
@@ -9409,7 +9411,7 @@ async function indwFisier(inp){
         }
       }
     }
-    if(!r.n) throw new Error('N-am găsit ture în fișier. PDF-ul trebuie să fie cel scos din calculator (nu poză/scanare) — pentru poze, trimite-le lui Claude.');
+    if(!r.n) throw new Error('N-am găsit ture în fișier. PDF-ul trebuie să fie cel scos din calculator (nu scanat). Dacă ai foaia pe hârtie, încarcă o poză cu ea.');
     INW.dep = INW.dep || document.getElementById('indw-dep')?.value || '';
     if(r.dep && _TMP_DEP.includes(r.dep)) INW.dep = r.dep;
     // [14.8] PDF-ul nu scrie depoul: îl luăm după ture (dacă n-ai ales tu unul)
@@ -9423,6 +9425,523 @@ async function indwFisier(inp){
     _indwDeseneaza();
   }catch(e){ INW.fis = null; if(box) box.innerHTML = `<div style="font-size:0.62rem;color:#f87171;margin-top:8px;">✕ ${esc(e.message || e)}</div>`; }
 }
+// ══════════════════════════════════════════════════════════════
+// [23.5] 📷 INDICATORI DE ORE CITIȚI DIN POZĂ
+// Poza rămâne în telefon: se găsesc liniile tabelelor, fiecare căsuță se citește separat (Tesseract, același
+// cititor ca la legitimații), iar ce nu e sigur se întreabă. Două feluri de foi:
+//  • „stb” (programul STB): tur, ies 1, retr 1, ies 2, retr 2, sch 1, sch 2 — orele se verifică singure cu sch 1 / sch 2;
+//  • „excel” (ca la Nordului): CU + dată + linia în capul tabelului, orele cu virgulă, fără durate.
+// La sfârșit iese același fel de fișier ca cel de la Claude, care trece prin „Revizuiește” și „Publică”.
+// ══════════════════════════════════════════════════════════════
+const PozInd = (() => {
+  const CAP = 14e6;   // iPhone nu face pânze peste ~16,7 milioane de puncte
+  const mm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  const med = a => { const s = a.slice().sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
+  const pauza = () => new Promise(r => setTimeout(r, 0));
+  function panza(im, rot){
+    const W0 = im.naturalWidth, H0 = im.naturalHeight, k = Math.min(2, Math.sqrt(CAP / (W0 * H0)));
+    const c = document.createElement('canvas'); c.width = Math.round(W0 * k); c.height = Math.round(H0 * k);
+    const g = c.getContext('2d', { willReadFrequently:true }); g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    if(rot){ g.translate(c.width / 2, c.height / 2); g.rotate(rot); g.translate(-c.width / 2, -c.height / 2); }
+    g.drawImage(im, 0, 0, c.width, c.height); return c;
+  }
+  // gri (pentru linii) și „cel mai deschis canal” (pentru cifre: markerul și pixul albastru se albesc)
+  function canale(c){
+    const W = c.width, H = c.height, g = new Uint8Array(W * H), m = new Uint8Array(W * H), ctx = c.getContext('2d', { willReadFrequently:true });
+    for(let y0 = 0; y0 < H; y0 += 256){
+      const h = Math.min(256, H - y0), a = ctx.getImageData(0, y0, W, h).data;
+      for(let i = 0, j = y0 * W; i < a.length; i += 4, j++){ const r = a[i], v = a[i + 1], b = a[i + 2]; g[j] = (r * 77 + v * 150 + b * 29) >> 8; m[j] = r > v ? (r > b ? r : b) : (v > b ? v : b); }
+    }
+    return { W, H, g, m };
+  }
+  // cât e fiecare punct mai închis decât media din jur (51 × 51 puncte); peste 12 = cerneală
+  function prag(g, W, H){
+    const bl = new Uint8Array(W * H), R = 25, out = new Uint8Array(W * H), col = new Float64Array(W);
+    for(let y = 0; y < H; y++){ const a = Math.max(0, y - 1) * W, b = y * W, c = Math.min(H - 1, y + 1) * W;
+      for(let x = 0; x < W; x++){ const l = x ? x - 1 : 0, r = x < W - 1 ? x + 1 : x; bl[b + x] = (g[a + x] + g[c + x] + g[b + l] + g[b + r] + 4 * g[b + x]) >> 3; } }
+    for(let y = 0; y <= R && y < H; y++) for(let x = 0; x < W; x++) col[x] += bl[y * W + x];
+    let n = Math.min(R + 1, H);
+    for(let y = 0; y < H; y++){
+      if(y){ const p = y + R, q = y - R - 1; if(p < H){ n++; for(let x = 0, j = p * W; x < W; x++) col[x] += bl[j + x]; } if(q >= 0){ n--; for(let x = 0, j = q * W; x < W; x++) col[x] -= bl[j + x]; } }
+      let s = 0, k = 0; for(let x = 0; x <= R && x < W; x++){ s += col[x]; k++; }
+      for(let x = 0, j = y * W; x < W; x++){ if(x){ if(x + R < W){ s += col[x + R]; k++; } if(x - R - 1 >= 0){ s -= col[x - R - 1]; k--; } } const q = s / (k * n) - bl[j + x]; if(q > 0) out[j + x] = q; }
+    }
+    return out;
+  }
+  function linii(b, W, H, hk, vk, C){
+    const L = new Uint8Array(W * H), cnt = new Int32Array(W);
+    for(let y = 0; y < H; y++){
+      let s = -1;
+      for(let x = 0; x <= W; x++){
+        if(x < W && b[y * W + x] > C){ if(s < 0) s = x; }
+        else if(s >= 0){ if(x - s >= hk){ const a = Math.max(0, s - 12), z = Math.min(W, x + 12); for(let q = Math.max(0, y - 2); q <= Math.min(H - 1, y + 2); q++) L.fill(1, q * W + a, q * W + z); } s = -1; }
+      }
+    }
+    for(let y = 0; y <= H; y++) for(let x = 0; x < W; x++){
+      if(y < H && b[y * W + x] > C){ cnt[x]++; continue; }
+      if(cnt[x] >= vk){ const a = Math.max(0, y - cnt[x] - 10), z = Math.min(H - 1, y + 9); for(let q = a; q <= z; q++) for(let p = Math.max(0, x - 2); p <= Math.min(W - 1, x + 2); p++) L[q * W + p] = 1; }
+      cnt[x] = 0;
+    }
+    return L;
+  }
+  // căsuțele = petele albe închise între linii
+  function casute(L, W, H){
+    const P = [], x0 = [], x1 = [], y0 = [], y1 = [], ar = []; let ant = [];
+    const f = i => { while(P[i] !== i){ P[i] = P[P[i]]; i = P[i]; } return i; };
+    const un = (a, b) => { a = f(a); b = f(b); if(a === b) return a; if(ar[a] < ar[b]){ const t = a; a = b; b = t; } P[b] = a; x0[a] = Math.min(x0[a], x0[b]); x1[a] = Math.max(x1[a], x1[b]); y0[a] = Math.min(y0[a], y0[b]); y1[a] = Math.max(y1[a], y1[b]); ar[a] += ar[b]; return a; };
+    for(let y = 0; y < H; y++){
+      const ac = []; let s = -1, j = 0;
+      for(let x = 0; x <= W; x++){
+        if(x < W && !L[y * W + x]){ if(s < 0) s = x; continue; }
+        if(s < 0) continue;
+        let id = -1; while(j < ant.length && ant[j + 1] <= s) j += 3;
+        for(let q = j; q < ant.length && ant[q] < x; q += 3) id = id < 0 ? f(ant[q + 2]) : un(id, ant[q + 2]);
+        if(id < 0){ id = P.length; P.push(id); x0.push(s); x1.push(x); y0.push(y); y1.push(y + 1); ar.push(0); }
+        x0[id] = Math.min(x0[id], s); x1[id] = Math.max(x1[id], x); y1[id] = y + 1; ar[id] += x - s;
+        ac.push(s, x, id); s = -1;
+      }
+      ant = ac;
+    }
+    const out = [];
+    for(let i = 0; i < P.length; i++) if(P[i] === i){ const w = x1[i] - x0[i], h = y1[i] - y0[i]; if(h >= 20 && h <= 150 && w >= 22 && w <= 600 && ar[i] > 0.55 * w * h) out.push({ x:x0[i], y:y0[i], w, h }); }
+    return out;
+  }
+  function tabele(C){
+    const par = C.map((_, i) => i), f = i => { while(par[i] !== i){ par[i] = par[par[i]]; i = par[i]; } return i; };
+    for(let i = 0; i < C.length; i++) for(let j = 0; j < i; j++){
+      const p = C[i], q = C[j], gx = Math.max(p.x, q.x) - Math.min(p.x + p.w, q.x + q.w), gy = Math.max(p.y, q.y) - Math.min(p.y + p.h, q.y + q.h);
+      if(gx < 22 && gy < 22 && (gx < -10 || gy < -10)) par[f(i)] = f(j);
+    }
+    const G = {}; C.forEach((c, i) => (G[f(i)] = G[f(i)] || []).push(c));
+    return Object.values(G).filter(t => t.length >= 12).map(t => {
+      const sx = [], sy = [];
+      for(const c of t) for(const d of t){
+        if(Math.abs(d.x - c.x - c.w) < 26 && Math.abs(d.y + d.h / 2 - c.y - c.h / 2) < 18) sx.push((d.y + d.h / 2 - c.y - c.h / 2) / (d.x + d.w / 2 - c.x - c.w / 2));
+        if(Math.abs(d.y - c.y - c.h) < 22 && Math.abs(d.x - c.x) < 14) sy.push((d.x - c.x) / (d.y + d.h / 2 - c.y - c.h / 2));
+      }
+      const s = med(sx), q = med(sy), hh = med(t.map(c => c.h));
+      const grup = (v, gap) => { const o = v.map((_, i) => i).sort((a, b) => v[a] - v[b]), g = []; let n = 0; o.forEach((i, k) => { if(k && v[i] - v[o[k - 1]] > gap) n++; g[i] = n; }); return [g, n + 1]; };
+      const [ry, nr] = grup(t.map(c => c.y + c.h / 2 - s * (c.x + c.w / 2)), hh * 0.42), [rx, nc] = grup(t.map(c => c.x - q * c.y), 26);
+      let R = Array.from({ length:nr }, () => Array(nc).fill(null)); t.forEach((c, i) => { R[ry[i]][rx[i]] = c; });
+      const bune = Array.from({ length:nc }, (_, k) => k).filter(k => R.filter(r => r[k]).length >= Math.max(1, nr * 0.35));
+      R = R.map(r => bune.map(k => r[k])).filter(r => r.filter(Boolean).length >= 2);
+      return { R, s, hh, x:Math.min(...t.map(c => c.x)), y:Math.min(...t.map(c => c.y)), x2:Math.max(...t.map(c => c.x + c.w)), y2:Math.max(...t.map(c => c.y + c.h)) };
+    }).filter(t => t.R.length >= 2 && t.R[0].length >= 6).sort((a, b) => a.y - b.y);
+  }
+  const randuriBune = T => T.reduce((a, t) => a + t.R.filter(r => r.filter(Boolean).length >= Math.max(6, r.length - 1)).length, 0);
+  function gaseste(K, b){
+    let B = [], nb = -1;
+    for(const C of [12, 7, 4]){   // liniile șterse sau în umbră se văd abia la un prag mai mic
+      let T = tabele(casute(linii(b, K.W, K.H, 50, 40, C), K.W, K.H)); const hh = med(T.flatMap(t => t.R.map(() => t.hh)));
+      // a doua oară: o linie adevărată ține cât tot rândul, pe când cifrele groase sunt mai scurte
+      if(hh) for(const q of [0.95, 0.75]){ const T2 = tabele(casute(linii(b, K.W, K.H, Math.max(40, hh), Math.max(24, hh * q), C), K.W, K.H)); if(randuriBune(T2) >= randuriBune(T)){ T = T2; if(q === 0.95) break; } }
+      const n = randuriBune(T); if(n > nb){ nb = n; B = T; }
+    }
+    return coloane(B.map(umple).flatMap(taie));
+  }
+  // o căsuță cu linia ruptă se reface din coloana și rândul ei
+  function umple(t){
+    const nc = t.R[0].length;
+    t.R.forEach((r, i) => { if(r.filter(Boolean).length < Math.max(4, nc * 0.5)) return;
+      for(let k = 0; k < nc; k++) if(!r[k]){
+        let d = null, di = 99; t.R.forEach((u, j) => { if(u[k] && Math.abs(j - i) < di && u.some((c, q) => c && r[q])){ di = Math.abs(j - i); d = u; } }); if(!d) continue;
+        const q = d.map((c, q) => q).filter(q => d[q] && r[q]).sort((a, b) => Math.abs(a - k) - Math.abs(b - k))[0];
+        r[k] = { x:Math.round(d[k].x + r[q].x - d[q].x), y:Math.round(r[q].y + t.s * (d[k].x - d[q].x)), w:d[k].w, h:r[q].h, refacut:true };
+      } });
+    t.R = t.R.filter(r => r.every(Boolean)); return t;
+  }
+  // două tabele lipite (linia următoare începe imediat dedesubt) se despart unde e un gol între rânduri
+  function taie(t){
+    const out = []; let p = [];
+    t.R.forEach((r, i) => { if(i && r[0].y - (t.R[i - 1][0].y + t.R[i - 1][0].h) > t.hh * 0.6){ out.push(p); p = []; } p.push(r); }); out.push(p);
+    return out.filter(R => R.length > 1).map(R => out.length === 1 ? t : { R, s:t.s, hh:t.hh, x:Math.min(...R.map(r => r[0].x)), y:Math.min(...R[0].map(c => c.y)), x2:Math.max(...R.map(r => r[r.length - 1].x + r[r.length - 1].w)), y2:Math.max(...R[R.length - 1].map(c => c.y + c.h)) });
+  }
+  // toate tabelele de pe o foaie au aceleași coloane: la cele mici (1–2 ture) se iau de la vecinul cel mai mare
+  function coloane(T){
+    const nr = {}; T.forEach(t => nr[t.R[0].length] = (nr[t.R[0].length] || 0) + t.R.length); const nc = +(Object.entries(nr).sort((a, b) => b[1] - a[1])[0] || [0])[0];
+    const M = T.filter(t => t.R[0].length === nc);
+    return T.map(t => {
+      if(t.R[0].length === nc) return t; const w = t.x2 - t.x;
+      const m = M.filter(q => Math.abs(q.x2 - q.x - w) < w * 0.06).sort((a, b) => Math.abs(a.x - t.x) + Math.abs(a.y - t.y) / 20 - Math.abs(b.x - t.x) - Math.abs(b.y - t.y) / 20)[0]; if(!m) return null;
+      const r0 = m.R[m.R.length >> 1], a0 = r0[0].x, l0 = r0[nc - 1].x + r0[nc - 1].w - a0;
+      t.R = t.R.map(r => { const a = r[0].x, l = r[r.length - 1].x + r[r.length - 1].w - a; return r0.map(c => { const x = Math.round(a + (c.x - a0) * l / l0), W = Math.round(c.w * l / l0), e = r.find(q => Math.abs(q.x - x) < 16 && Math.abs(q.w - W) < 24); return e || { x, y:Math.round(r[0].y + t.s * (x - a)), w:W, h:r[0].h, refacut:true }; }); });
+      return t;
+    }).filter(Boolean);
+  }
+  // bucata de poză pentru cititor; fel: [stânga, dreapta, mărire, alb-negru]
+  const FEL = { A:[0, 1, 1], B:[0, 1, 1.5], C:[0, 1, 1, 1], D:[0, 0.94, 1], E:[0.25, 0.95, 1], F:[0.36, 0.97, 1.5], G:[0.45, 1, 1], H:[0.3, 1, 1.5] };
+  function bucata(K, r, fel){
+    const [a, z, s, bin] = FEL[fel], x = r.x + 3 + Math.round((r.w - 6) * a), w = Math.max(4, Math.round((r.w - 6) * (z - a))), y = r.y + 3, h = r.h - 6, M = 14;
+    const v = []; for(let j = 0; j < h; j++) for(let i = 0; i < w; i++) v.push(K.m[(y + j) * K.W + x + i]);
+    const o = v.slice().sort((p, q) => p - q), lo = o[Math.floor(o.length * 0.005)], hi = Math.max(lo + 30, o[Math.floor(o.length * 0.97)]), fo = Math.min(255, (o[Math.floor(o.length * 0.8)] - lo) * 255 / (hi - lo));
+    const c = document.createElement('canvas'); c.width = w + 2 * M; c.height = h + 2 * M; const g = c.getContext('2d'), D = g.createImageData(c.width, c.height), d = D.data;
+    for(let j = 0; j < c.height; j++) for(let i = 0; i < c.width; i++){
+      const inn = i >= M && j >= M && i < w + M && j < h + M; let p = inn ? (v[(j - M) * w + i - M] - lo) * 255 / (hi - lo) : fo;
+      if(bin) p = inn && p < 120 ? 0 : 255;
+      const k = (j * c.width + i) * 4; d[k] = d[k + 1] = d[k + 2] = p; d[k + 3] = 255; }
+    g.putImageData(D, 0, 0); if(s === 1) return c;
+    const e = document.createElement('canvas'); e.width = Math.round(c.width * s); e.height = Math.round(c.height * s); const ge = e.getContext('2d'); ge.imageSmoothingQuality = 'high'; ge.drawImage(c, 0, 0, e.width, e.height); return e;
+  }
+  function areScris(K, b, r){
+    let n = 0, y0 = 1e9, y1 = -1;
+    for(let y = r.y + 6; y < r.y + r.h - 6; y++) for(let x = r.x + 6; x < r.x + r.w - 6; x++) if(b[y * K.W + x] > 12){ n++; if(y < y0) y0 = y; if(y > y1) y1 = y; }
+    return n >= 30 && y1 - y0 >= 11;
+  }
+  // ── cititorul: unul sau doi „muncitori”, opriți la sfârșit ──
+  async function cititor(){
+    await _tessIncarca();
+    const n = (navigator.hardwareConcurrency || 2) >= 6 ? 2 : 1, W = [];
+    for(let i = 0; i < n; i++) W.push(await _tessMuncitor());
+    const par = async p => { for(const w of W) await w.setParameters(p); };
+    return { par, gata:() => W.forEach(w => { try{ w.terminate(); }catch(e){} }),
+      toate: async (L, pas) => { let k = 0, f = 0; await Promise.all(W.map(async w => { while(k < L.length){ const x = L[k++]; try{ x.gata((await w.recognize(x.img())).data.text.trim()); }catch(e){} if(!(++f % 12)) pas && pas(f / L.length); } })); pas && pas(1); } };
+  }
+  // ── ce oră poate fi: { minute: voturi } ──
+  function pune(S, tx, ore){
+    tx = tx.replace(/,/g, '.'); const p = (h, m, v) => { if(h < 24 && m < 60 && (ore || (h >= 1 && h <= 12))) S[h * 60 + m] = (S[h * 60 + m] || 0) + v; };
+    const re = /(\d+)\.(\d+)/g; let m, g = false;
+    while((m = re.exec(tx))){ g = true; const a = m[1], z = m[2], curat = m[0] === tx ? 1 : 0.6;
+      if(z.length < 2){ if(ore) p(+a.slice(-2), +z * 10, 0.5); continue; }
+      const mi = +z.slice(0, 2), pen = z.length > 2 ? 0.7 : 1;
+      if(a.length >= 2 && a.slice(-2)[0] !== '0') p(+a.slice(-2), mi, curat * pen);
+      if(a.length === 1) p(+a, mi, curat * pen); else p(+a.slice(-1), mi, 0.25 * pen); }
+    if(!g && /^\d{3,4}$/.test(tx)) p(+tx.slice(0, -2), +tx.slice(-2), 0.5);
+  }
+  const top = S => Object.entries(S || {}).map(([k, v]) => [+k, v]).sort((a, b) => b[1] - a[1]);
+  const inv = (h1, h2) => (h2 - h1 + 1440) % 1440;
+  const seara = m => m >= 18 * 60 || m < 240;   // schimbul 2 se retrage seara sau după miezul nopții
+  // rând „stb”: [i1, r1, i2, r2, d1, d2] → ce iese la socoteală
+  function rezolvaStb(c){
+    const S = [[0, 1, 4], [2, 3, 5]].map(([a, b, q]) => { const L = [];
+      for(const [x, vx] of top(c[a])) for(const [y, vy] of top(c[b])){ const d = inv(x, y); if(d < 60 || !c[q][d] || (a === 2 && !seara(y))) continue; L.push([vx + vy + c[q][d], x, y]); }
+      return L.sort((p, q) => q[0] - p[0]); });
+    const v = [null, null, null, null];
+    const sig = (L, a) => { if(!L.length || (L[1] && L[0][0] - L[1][0] < 0.9)) return null; const [, x, y] = L[0];
+      // „14.45” citit „4.45” pe tot rândul: durata iese la fel, deci dacă undeva s-a văzut și cifra din față, întrebăm
+      for(const [o, t] of [[a, x], [a + 1, y]]) if(t < 600) for(const p of [600, 1200]) if((c[o][t + p] || 0) >= 0.5) return null;
+      return [x, y]; };
+    let s1 = sig(S[0], 0), s2 = sig(S[1], 2);
+    if(S[0].length && S[1].length && (!s1 || !s2)){   // se leagă: retragerea schimbului 1 = ieșirea schimbului 2
+      const L = []; for(const p of S[0]) for(const q of S[1]) if(p[2] === q[1]) L.push([p[0] + q[0], p, q]); L.sort((p, q) => q[0] - p[0]);
+      if(L.length && (!L[1] || L[0][0] - L[1][0] >= 0.9)){ if(!s1 && (!s2 || s2[0] === L[0][1][2])) s1 = sig([L[0][1]], 0); if(!s2 && (!s1 || s1[1] === L[0][2][1])) s2 = sig([L[0][2]], 2); }
+    }
+    if(s1){ v[0] = s1[0]; v[1] = s1[1]; } if(s2){ v[2] = s2[0]; v[3] = s2[1]; }
+    return v;
+  }
+  const lungi = (S, v) => (S[v + 600] || 0) + (S[v + 1200] || 0);   // „4.45” când undeva s-a văzut și „14.45”
+  function sigur(S, app){   // o oră fără durată care s-o confirme: citită la fel de mai multe ori sau la fel ca în aplicație
+    const L = top(S).filter(([m, v]) => !(v < 1 && lungi(S, m) >= 1)); if(!L.length) return null; const [m, v] = L[0];
+    if(app != null && (S[app] || 0) >= 1 && S[app] >= v - 1 && lungi(S, app) < S[app] * 0.4) return app;
+    const al = L.slice(1).find(([x]) => m - x !== 600 && m - x !== 1200);
+    return v >= 2.6 && (!al || al[1] < v * 0.35) && !(m < 600 && lungi(S, m) >= 0.5) ? m : null;
+  }
+  // ── rând → { v:[i1, r1, i2, r2] (minute sau null), da:[bool] sigure, e:[bool] scrise pe foaie } ; app = orele de acum ale turului
+  const cif = m => String(Math.floor(m / 60)) + String(m % 60).padStart(2, '0');
+  function rand(fel, c, e, app){   // „23,5” citit „2,35”, „14.45” citit „4.45”: aceleași cifre ca în aplicație, dar una pierdută → întrebăm
+    const d = randBrut(fel, c, e, app);
+    d.v.forEach((m, j) => { if(d.da[j] && m != null && d.e[j]){ const a = app && app[j]; if((a != null && a !== m && (cif(a).includes(cif(m)) || cif(a) + '0' === cif(m))) || (j === 3 && m > 90 && m < 240 && a !== m)) d.da[j] = false; } });
+    return d;
+  }
+  function randBrut(fel, c, e, app){
+    const ap = app || [null, null, null, null], gol = j => e[j] && !Object.keys(c[j]).length;
+    // un fir de praf într-o căsuță goală: nu s-a citit nicio cifră, iar în aplicație turul n-are nimic acolo
+    if(app){ e = e.slice(); if(fel === 'excel' && gol(1) && ap[1] != null && ap[1] === ap[2] && e[2]) e[1] = false; if(ap[2] == null && ap[3] == null && (gol(2) || !e[2]) && (gol(3) || !e[3])) e[2] = e[3] = false; }
+    if(fel === 'stb'){
+      const v = e[0] && e[2] ? rezolvaStb(c) : [null, null, null, null], da = v.map(x => x != null);
+      if(da[2] && !da[1] && (c[1][v[2]] || 0) >= 1 && !top(c[1]).some(([m, q]) => m !== v[2] && q > c[1][v[2]])){ v[1] = v[2]; da[1] = true; }
+      if(da[1] && !da[2] && (c[2][v[1]] || 0) >= 1 && !top(c[2]).some(([m, q]) => m !== v[1] && q > c[2][v[1]])){ v[2] = v[1]; da[2] = true; }
+      for(let j = 0; j < 4; j++) if(!da[j] && e[j]){
+        const a = ap[j]; if(a != null && (c[j][a] || 0) >= 1 && top(c[j])[0][1] - c[j][a] < 1 && lungi(c[j], a) < c[j][a] * 0.4){ v[j] = a; da[j] = true; }
+        else v[j] = (top(c[j])[0] || [null])[0];
+      }
+      return { v, da, e:e.slice(0, 4) };
+    }
+    // excel: coloana retragerii 1 e scrisă doar când schimbul 2 iese din garaj
+    const v = [], da = []; for(let j = 0; j < 4; j++){ const s = e[j] ? sigur(c[j], j === 1 && !e[1] ? null : ap[j]) : null; da[j] = !e[j] || s != null; v[j] = e[j] ? (s != null ? s : (top(c[j])[0] || [null])[0]) : null; }
+    const E = e.slice(0, 4);
+    if(!e[1] && e[2]){ E[1] = true; v[1] = v[2]; da[1] = da[2]; if(!e[3]){
+      if(c.fara2){ v[2] = null; E[2] = false; da[2] = true; }   // „16 | 0” semicurse: turul are doar schimbul 1
+      else { E[3] = true; v[3] = ap[3]; da[3] = false; return { v, da, e:E, fara:true }; } } }   // foaia nu scrie când se retrage schimbul 2
+    return { v, da, e:E };
+  }
+  // ── ce linie e tabelul: după orele care se potrivesc cu aplicația, altfel după numărul scris ──  L = { linie: { tur:[4 ore] } }
+  function linia(o, L){
+    const sc = Object.entries(L).map(([l, T]) => { const tt = Object.values(T); return [l, o.rinduri.filter(r => tt.some(a => a.filter((m, j) => m != null && (r.c[j][m] || 0) >= 1).length >= Math.min(3, r.e.slice(0, 4).filter(Boolean).length))).length]; }).sort((a, b) => b[1] - a[1]);
+    let scris = '', clar = false;
+    if(o.fel === 'stb'){ for(const s of o.sus){ const m = /[il1]i?n[il1]+a\W{0,4}(\d{1,3})(?!\d)/i.exec(s || ''); if(!m) continue; if(!scris){ scris = m[1]; clar = true; } else if(m[1] !== scris) clar = false; } if(!scris) for(const s of o.sus){ const m = /\b(?:l|n|i)\w{0,4}a\W{1,4}(\d{1,3})\b/i.exec(s || ''); if(m){ scris = m[1]; break; } } }
+    else { const c = Object.entries(o.cap).sort((a, b) => b[1] - a[1])[0]; if(c){ scris = c[0]; clar = c[1] >= 2 && c[0].length === 3; } }
+    const n = o.rinduri.length, [p, q] = [sc[0], sc[1]];
+    if(p && p[1] >= Math.max(1, n * 0.4) && (!q || p[1] >= q[1] * 1.5) && (n > 1 || p[0] === scris)) return { ln:p[0], da:!clar || p[0] === scris || !L[scris], scris };
+    return { ln:scris || (p && p[1] ? p[0] : ''), da:clar && (!p || !p[1] || p[0] === scris || o.fel === 'stb'), scris };
+  }
+  // ── numărul turului pe fiecare rând: cresc de sus în jos; ajută și orele turului din aplicație ──
+  function ture(o, T){
+    const C = o.rinduri.map(r => { const S = {}, add = (n, v) => { if(n >= 1 && n <= 99) S[n] = (S[n] || 0) + v; };
+      for(const [n, v] of top(r.tur)){ add(n, v); if(n > 9) add(+String(n).slice(0, -1), v * 0.4); if(n > 99) add(+String(n)[0], v * 0.15); }
+      const eg = {}; for(const [t, a] of Object.entries(T || {})){ const k = a.filter((m, j) => m != null && (r.c[j][m] || 0) >= 1).length; if(k >= 2){ eg[t] = k; add(+t, k * 0.8); } }
+      return Object.entries(S).map(([n, v]) => ({ n:+n, v, eg:eg[n] || 0, s:r.tur[n] || 0 })).sort((a, b) => b.v - a.v).slice(0, 10); });
+    // cel mai bun șir crescător; un rând poate rămâne fără număr
+    let F = [{ u:0, v:0, p:null, c:null }];
+    for(const cs of C){ const G = []; for(const f of F){ G.push({ u:f.u, v:f.v - 0.5, p:f, c:null }); for(const c of cs) if(c.n > f.u) G.push({ u:c.n, v:f.v + c.v, p:f, c }); }
+      const m = {}; G.forEach(g => { if(!m[g.u] || m[g.u].v < g.v) m[g.u] = g; }); F = Object.values(m); }
+    let b = F.sort((x, y) => y.v - x.v)[0]; const out = []; while(b && b.p){ out.unshift(b.c); b = b.p; }
+    return out.map((c, i) => { if(!c) return { nr:'', da:false }; const a = out[i - 1], z = out[i + 1], cap = top(o.rinduri[i].tur)[0];
+      const intre = a && z && z.n - a.n === 2;   // între 12 și 14 nu poate fi decât 13
+      const stiut = !T || !Object.keys(T).length ? false : String(c.n) in T;   // un număr care nu e în aplicație se crede doar dacă s-a citit la fel de fiecare dată
+      return { nr:c.n, da:c.eg >= 3 || (c.eg >= 2 && c.s > 0) || (cap && cap[0] === c.n && c.s >= (stiut ? 2 : 2.6)) || (intre && c.v > 0.3) }; });
+  }
+  // ── citește o poză: [{ fel, sus:text, linie:{…}, data, rinduri:[{ tur:{nr:voturi}, c, e, r:[căsuțe] }], t }]
+  async function citeste(file, pas, cit, L){   // L = turele de acum { linie: { tur:[4 ore] } }: ce se potrivește din prima nu se mai citește de trei ori
+    const { im, u } = await _legitImg(file); let P, K, b, T;
+    try{
+      pas('Caut tabelele…', 0.02); await pauza();
+      P = panza(im); K = canale(P); b = prag(K.g, K.W, K.H); T = gaseste(K, b);
+      const s = med(T.map(t => t.s)); if(T.length && Math.abs(s) > 0.022){ P = panza(im, -Math.atan(s)); K = canale(P); b = prag(K.g, K.W, K.H); T = gaseste(K, b); }   // poză strâmbă: o îndreptăm
+    }finally{ URL.revokeObjectURL(u); }
+    K.g = null;
+    const mic = document.createElement('canvas'), km = 700 / K.W; mic.width = 700; mic.height = Math.round(K.H * km); const gm = mic.getContext('2d'); gm.imageSmoothingQuality = 'high'; gm.drawImage(P, 0, 0, mic.width, mic.height);
+    gm.strokeStyle = '#22c55e'; gm.lineWidth = 4; T.forEach(t => gm.strokeRect(t.x * km, t.y * km, (t.x2 - t.x) * km, (t.y2 - t.y) * km)); P.width = 1; P = null;
+    T = T.filter(t => t.R[0].length === 9 || t.R[0].length === 8);
+    const O = T.map(t => ({ fel:t.R[0].length === 9 ? 'stb' : 'excel', sus:['', ''], cap:{}, data:[], t, rinduri:t.R.slice(1).map(r => ({ r, tur:{}, c:[{}, {}, {}, {}, {}, {}], e:r.slice(1, 7).map(c => areScris(K, b, c)), n2:'' })) }));
+    const cifre = [], text = [], cit1 = (L, c, f, g) => L.push({ img:() => bucata(K, c, f), gata:g });
+    const tur = (o, r, f, G) => cit1(G || cifre, r.r[0], f, x => { const m = x.match(/\d{1,3}/); if(m && +m[0]) r.tur[+m[0]] = (r.tur[+m[0]] || 0) + (m[0] === x ? 1 : 0.4); });
+    const ora = (o, r, j, f, G) => cit1(G || cifre, r.r[j + 1], f, x => pune(r.c[j], x, j < 4));
+    for(const o of O){
+      const h = o.t.hh, t = o.t, l = t.x2 - t.x;
+      if(o.fel === 'stb') for(const [i, x, w] of [[0, t.x, l * 0.4], [1, t.x + l * 0.7, l * 0.33]]){ const y = Math.round(Math.min(...t.R[0].map(c => c.y)) + t.s * (x - t.x) - h * 1.25), q = { x:Math.max(0, Math.round(x)), y:Math.max(0, y), w:Math.round(Math.min(w, K.W - x - 2)), h:Math.round(h * 1.2) }; if(!i) o.cl = Object.assign({}, q); if(q.w > 40){ cit1(text, q, 'A', z => { o.sus[i] = z; }); const d = Math.round(h * 0.28); cit1(text, Object.assign({}, q, { y:q.y + d, h:q.h - d - 4 }), 'B', z => { o.sus[i + 2] = z; }); } }   // a doua oară fără linia tabelului de deasupra
+      else { const lc = Object.assign({}, t.R[0][3], { x:t.R[1][3].x, w:t.R[1][3].w }); o.cl = lc;   // marginea markerului părea linie de tabel: lățimea se ia de la rândul de dedesubt
+        for(const f of ['A', 'B', 'C']){ cit1(cifre, lc, f, x => { const m = x.match(/^\d{1,3}$/); if(m) o.cap[+x] = (o.cap[+x] || 0) + 1; }); cit1(cifre, t.R[0][1], f, x => o.data.push(x)); } }
+      for(const r of o.rinduri){ tur(o, r, 'A'); for(let j = 0; j < (o.fel === 'stb' ? 6 : 4); j++) if(r.e[j]) ora(o, r, j, 'A'); if(o.fel === 'excel') cit1(cifre, r.r[6], 'A', x => { r.c.fara2 = /^0$/.test(x); }); }
+    }
+    // rândul de deasupra primului tabel al fiecărei foi: data și tipul de zi
+    O.forEach((o, i) => { if(o.fel === 'stb'){ const p = O[i - 1], t = o.t; if(!p || t.y - p.t.y2 > t.hh * 4){ o.foaie = ''; const y = Math.max(0, Math.round(t.y - t.hh * 6)); for(let k = 0; k < 4; k++){ const q = { x:Math.max(0, t.x - 10), y:Math.round(y + k * t.hh * 1.2), w:Math.min(t.x2 - t.x + 20, K.W - t.x - 2), h:Math.round(t.hh * 1.5) }; if(q.y + q.h < K.H) cit1(text, q, 'A', z => { o.foaie += ' ' + z; }); } } } });
+    await cit.par({ tessedit_char_whitelist:'0123456789.,', tessedit_pageseg_mode:'7' });
+    await cit.toate(cifre, f => pas('Citesc orele…', 0.05 + f * 0.35));
+    const maiCiteste = async (fel, text, de, cat) => {
+      const G = [];
+      for(const o of O){ const ln = linia(o, L || {}), T1 = (L || {})[ln.ln] || {}, N = ture(o, T1);
+        o.rinduri.forEach((r, i) => { const d = rand(o.fel, r.c, r.e, N[i].da ? T1[N[i].nr] : null);
+          if(!N[i].da) for(const f of fel) if('ABC'.includes(f)) tur(o, r, f, G);
+          if(d.da.every((x, j) => x || !d.e[j])) return;
+          for(let j = 0; j < (o.fel === 'stb' ? 6 : 4); j++) if(r.e[j] && (o.fel === 'stb' || !d.da[j])) for(const f of fel) ora(o, r, j, f, G); }); }
+      await cit.toate(G, f => pas(text, de + f * cat));
+    };
+    await maiCiteste(['B', 'C'], 'Citesc încă o dată…', 0.4, 0.25);
+    await maiCiteste(['D', 'E', 'F', 'G', 'H'], 'Mă uit mai atent unde nu s-a văzut bine…', 0.65, 0.25);
+    await cit.par({ tessedit_char_whitelist:'' }); await cit.toate(text, f => pas('Caut liniile și data…', 0.9 + f * 0.1));
+    return { O, mic, bucata:c => bucata(K, c, 'A'), K };
+  }
+  return { citeste, linia, ture, rand, sigur, panza, canale, prag, gaseste, bucata, areScris, cititor, pune, top, inv, seara, rezolvaStb, mm, med, pauza, FEL };
+})();
+// ── ecranele: 1 alegi poza și ziua · 2 se citește · 3 verifici ce n-a fost sigur, apoi merge la „Revizuiește” ──
+let POZ = null;
+const _pozBus = () => POZ.dep === 'autobuze' || POZ.dep === 'troleibuze';
+const _pozZile = () => _pozBus() ? [['l','Zi de lucru'], ['s','Sâmbătă'], ['d','Duminică + sărb.'], ['sd','Sâmb. + duminică']] : [['l','Zi de lucru'], ['w','Weekend + sărb.']];
+const _pozZiN = z => (_pozZile().find(x => x[0] === z) || ['', '—'])[1];
+const _pozMin = s => { const m = /^(\d{1,2})[:.,](\d{2})$/.exec(String(s || '').trim()) || /^(\d{1,2})(\d{2})$/.exec(String(s || '').trim()); return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : null; };
+// orele de acum: { "tur/linie": [ies 1, retr 1, ies 2, retr 2] } (minute)
+function _pozAcum(zi){
+  const q = s => _pozMin(s), O = {}; 
+  if(_pozBus()){
+    const F = ((_dbDepou(POZ.dep) || {})._ore) || {}, t = zi === 'l' ? 'l' : zi === 's' ? 's' : 'd', T = F[t] || {};
+    for(const [k, v] of Object.entries(T)){ if(POZ.baza && _bazaTurului(t === 'l' ? 'zl' : t, k) !== POZ.baza) continue; const a = v['0'] || v['1'], b = v['2']; O[k] = [a ? q(a[0]) : null, a ? q(a[1]) : null, b ? q(b[0]) : null, b ? q(b[1]) : null]; }
+  } else for(const [k, v] of Object.entries(_tabDep(POZ.dep, zi !== 'l', POZ.de || _isoAzi()))) O[k] = [v.s1 && q(v.s1.i), v.s1 && q(v.s1.r), v.s2 && q(v.s2.i), v.s2 && q(v.s2.r)].map(x => x == null ? null : x);
+  return O;
+}
+function _pozBrut(zi, k){   // turul așa cum e scris acum în aplicație
+  if(_pozBus()) return ((((_dbDepou(POZ.dep) || {})._ore) || {})[zi === 'l' ? 'l' : zi === 's' ? 's' : 'd'] || {})[k] || null;
+  return _tabDep(POZ.dep, zi !== 'l', POZ.de || _isoAzi())[k] || null;
+}
+function pozaDeschide(o){   // o = { dep, baza, fisiere:[File] }
+  document.getElementById('poz-ov')?.remove();
+  POZ = { dep:o.dep || '', baza:o.baza || '', poze:[], zi:'', de:'', pas:1, T:[], lipsa:{}, er:'' };
+  const ov = document.createElement('div'); ov.id = 'poz-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Indicatori din poză');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:10062;background:#070b14;color:#e2e8f0;display:flex;flex-direction:column;font-family:var(--font-body);';
+  document.body.appendChild(ov); try{ history.pushState({ overlay:'poz' }, '', location.href); }catch(e){}
+  pozaAdauga(o.fisiere || []);
+}
+function pozaInchide(sigur){
+  if(!POZ) return true;
+  if(!sigur && POZ.pas === 3 && !confirm('Renunți la ce am citit din poză?')) return false;
+  POZ.oprit = true; try{ POZ.cit && POZ.cit.gata(); }catch(e){} POZ.poze.forEach(p => { try{ URL.revokeObjectURL(p.url); }catch(e){} });
+  document.getElementById('poz-ov')?.remove(); POZ = null; return true;
+}
+function pozaAdauga(L){
+  for(const f of L){ if(POZ.poze.length >= 6) break; if(!/^image\//.test(f.type) && !/\.(jpe?g|png|webp|heic)$/i.test(f.name)) continue; POZ.poze.push({ f, url:URL.createObjectURL(f), zi:'' }); }
+  _pozDeseneaza();
+}
+function _pozCap(t, sub){
+  return `<div style="display:flex;align-items:center;gap:10px;padding:calc(14px + env(safe-area-inset-top,0px)) 16px 12px;flex-shrink:0;border-bottom:1px solid #1e2d47;">
+    <button onclick="pozaInchide()" aria-label="Închide" style="width:42px;height:42px;border-radius:12px;border:1px solid #1e2d47;background:none;color:#94a3b8;font-size:1rem;font-weight:900;">✕</button>
+    <div style="flex:1;min-width:0;"><div style="font-weight:900;font-size:1rem;">${t}</div><div style="font-size:0.66rem;color:#94a3b8;">${sub}</div></div></div>`;
+}
+const _pozNume = () => POZ.dep === 'autobuze' ? (POZ.baza ? 'Autobaza ' + esc(_autobazaNume(POZ.baza)) : '') : POZ.dep === 'troleibuze' ? 'Troleibuze' : POZ.dep ? 'Depoul ' + esc(_depN(POZ.dep)) : '';
+const _pozK = 'background:#111827;border-radius:14px;padding:12px;margin-bottom:10px;';
+const _pozB = (on, t, st) => `<button onclick="${on}" style="display:block;width:100%;min-height:48px;padding:12px;border-radius:13px;font-size:0.84rem;font-weight:900;${st}">${t}</button>`;
+function _pozZiBut(ales, on){ return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:8px;">${_pozZile().map(([z, n]) => `<button onclick="${on(z)}" aria-pressed="${ales === z}" style="min-height:44px;padding:8px 4px;border-radius:11px;font-size:0.72rem;font-weight:800;border:1px solid ${ales === z ? '#22c55e' : '#334155'};background:${ales === z ? '#22c55e' : 'none'};color:${ales === z ? '#04110b' : '#cbd5e1'};">${ales === z ? '✓ ' : ''}${n}</button>`).join('')}</div>`; }
+function _pozDeseneaza(){
+  const ov = document.getElementById('poz-ov'); if(!ov || !POZ) return;
+  if(POZ.pas === 3) return _pozVerifica();
+  if(POZ.pas === 2){ ov.innerHTML = _pozCap('Citesc foaia…', _pozNume()) + `<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;gap:14px;"><div style="font-size:2.4rem;">📷</div><div id="poz-st" aria-live="polite" style="font-size:0.84rem;font-weight:800;text-align:center;">Pornesc cititorul…</div><div style="width:100%;max-width:320px;height:9px;border-radius:6px;background:#1e293b;overflow:hidden;"><div id="poz-bara" style="height:100%;width:2%;background:#22c55e;transition:width .3s;"></div></div><div style="font-size:0.68rem;color:#94a3b8;text-align:center;line-height:1.5;">Poza rămâne în telefon.<br>Ține aplicația deschisă până termină.</div></div>`; return; }
+  const dep = POZ.dep ? '' : `<div style="${_pozK}"><b style="font-size:0.8rem;">De unde e foaia?</b><select onchange="const v=this.value;POZ.dep=v.startsWith('bus:')?'autobuze':v;POZ.baza=v.startsWith('bus:')?v.slice(4):'';POZ.zi='';_pozDeseneaza()" style="width:100%;margin-top:8px;${_ST}font-size:0.8rem;"><option value="">— alege —</option>${_TMP_DEP.map(d => `<option value="${d}">${esc(_depN(d))}</option>`).join('')}<optgroup label="Autobaze">${Object.entries(_autobaze()).map(([b, n]) => `<option value="bus:${esc(b)}">${esc(n)}</option>`).join('')}</optgroup></select></div>`;
+  ov.innerHTML = _pozCap('📷 Indicatori din poză', _pozNume() || 'alege depoul sau autobaza') + `<div style="flex:1;overflow-y:auto;padding:14px 16px calc(24px + env(safe-area-inset-bottom,0px));">
+    ${POZ.er ? `<div role="alert" style="${_pozK}border:1px solid #f87171;color:#fecaca;font-size:0.74rem;line-height:1.5;">${POZ.er}</div>` : ''}${dep}
+    ${POZ.poze.map((p, i) => `<div style="${_pozK}"><div style="display:flex;gap:12px;"><img src="${p.url}" alt="Poza ${i + 1}" style="width:84px;height:112px;object-fit:cover;border-radius:10px;background:#1e293b;flex:none;"><div style="flex:1;min-width:0;"><div style="display:flex;justify-content:space-between;align-items:center;"><b style="font-size:0.84rem;">Poza ${i + 1}</b><button onclick="URL.revokeObjectURL(POZ.poze[${i}].url);POZ.poze.splice(${i},1);_pozDeseneaza()" aria-label="Scoate poza ${i + 1}" style="width:40px;height:40px;border:none;background:none;color:#94a3b8;font-size:1rem;">🗑</button></div>${POZ.dep ? `<div style="font-size:0.68rem;color:#94a3b8;margin-top:4px;">Pentru ce zile e foaia?</div>` : ''}</div></div>${POZ.dep ? _pozZiBut(p.zi, z => `POZ.poze[${i}].zi='${z}';POZ.er='';_pozDeseneaza()`) : ''}</div>`).join('')}
+    ${POZ.poze.length < 6 ? `<label style="display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:13px;border:1.5px dashed #60a5fa;color:#60a5fa;font-size:0.78rem;font-weight:900;cursor:pointer;margin-bottom:12px;">${POZ.poze.length ? '+ Încă o poză' : '📷 Alege poza'}<input type="file" accept="image/*" multiple style="display:none" onchange="pozaAdauga([...this.files]);this.value=''"></label>` : ''}
+    ${POZ.poze.length ? _pozB('pozaCiteste()', 'Citește foaia', 'border:none;background:#22c55e;color:#04110b;') : ''}
+    <div style="font-size:0.68rem;color:#94a3b8;line-height:1.6;margin-top:12px;">Poza se citește în telefon și nu se trimite nicăieri. Merge cu foile tipărite (tabel cu linii), fotografiate de aproape: câte o poză de fiecare foaie. Prima dată se descarcă cititorul, în jur de 6 MB.</div></div>`;
+}
+async function pozaCiteste(){
+  if(!POZ.dep){ POZ.er = 'Alege întâi depoul sau autobaza.'; return _pozDeseneaza(); }
+  if(POZ.poze.some(p => !p.zi)){ POZ.er = 'Spune la fiecare poză pentru ce zile e foaia.'; return _pozDeseneaza(); }
+  const P = POZ; P.pas = 2; P.er = ''; P.T = []; P.lipsa = {}; _pozDeseneaza();
+  const er = []; let data = '';
+  try{
+    P.cit = await PozInd.cititor();
+    for(let i = 0; i < P.poze.length; i++){
+      const p = P.poze[i], n = P.poze.length, pas = (t, f) => { const s = document.getElementById('poz-st'), b = document.getElementById('poz-bara'); if(s) s.textContent = (n > 1 ? `Poza ${i + 1} din ${n}: ` : '') + t; if(b) b.style.width = Math.round((i + f) / n * 100) + '%'; };
+      const nu = t => er.push(`<b>Poza ${i + 1}:</b> ${t}`);
+      let R; try{ R = await PozInd.citeste(p.f, pas, P.cit, _pozPeLinii(p.zi)); }catch(e){ nu('telefonul n-a putut-o deschide. Trimite-o ca JPEG.'); continue; }
+      if(P.oprit) return;
+      const T0 = P.T.length;
+      R.O.forEach(o => { let zi = p.zi; const tx = (o.sus.join(' ') + ' ' + (o.foaie || '')).toLowerCase(), v = /lucr/.test(tx) ? 'l' : /s.mb.t|duminic/.test(tx) ? 'w' : '';
+        if(v && o.fel === 'stb'){ if(v === 'l') zi = 'l'; else if(zi === 'l') zi = _pozBus() ? (/duminic/.test(tx) ? 'd' : 's') : 'w'; } else if(o.fel === 'stb' && !v && P.T.length && P.T[P.T.length - 1].poza === i) zi = P.T[P.T.length - 1].zi;
+        P.T.push({ o, poza:i, R, zi, ln:'', lnDa:false, rinduri:o.rinduri.map(r => ({ r, man:[null, null, null, null], ok:false })) });
+        for(const x of o.data){ const m = /^(\d{2})[.,](\d{2})[.,](\d{2})$/.exec(x); if(m && +m[1] <= 31 && +m[2] <= 12){ const iso = `20${m[3]}-${m[2]}-${m[1]}`; if(iso > data) data = iso; } }
+        const m = /valabilitate\D{0,4}(\d{2})\.(\d{2})\.(20\d{2})/.exec(tx) || null, LU = ['ian','feb','mar','apr','mai','iun','iul','aug','sep','oct','noi','dec'], z = /(\d{1,2})\s+([a-z]{3,10})\s+(20\d{2})/.exec(tx);
+        const iso = m ? `${m[3]}-${m[2]}-${m[1]}` : z && LU.includes(z[2].slice(0, 3)) ? `${z[3]}-${String(LU.indexOf(z[2].slice(0, 3)) + 1).padStart(2, '0')}-${z[1].padStart(2, '0')}` : ''; if(iso > data && !isNaN(new Date(iso))) data = iso; });
+      // poza e destul de clară? din orele scrise pe foaie: câte s-au putut citi și câte sunt sigure
+      let scrise = 0, citite = 0, sig = 0; for(const t of P.T.slice(T0)){ _pozLeaga(t); for(const q of t.rinduri) for(let j = 0; j < 4; j++) if(q.e[j] && !(q.fara && j === 3)){ scrise++; if(q.da[j]) sig++; if(q.da[j] || Object.keys(q.r.c[j]).length) citite++; } }
+      if(scrise < 3){ P.T.length = T0; nu('nu am găsit tabelele. Trebuie o foaie tipărită, cu linii, fotografiată drept și clar.'); continue; }
+      if(citite < scrise * 0.9 || sig < scrise * 0.6){ P.T.length = T0; nu(`nu e destul de clară (am putut citi sigur doar ${sig} din ${scrise} ore). Fă alta mai de aproape, cu lumină, fără să miști telefonul.`); continue; }
+      p.mic = R.mic.toDataURL('image/jpeg', 0.8);
+    }
+  }catch(e){ er.push(esc(e.message || e)); }
+  try{ P.cit && P.cit.gata(); }catch(e){} P.cit = null; if(P.oprit || POZ !== P) return;
+  P.er = er.join('<br>');
+  if(!P.T.length){ P.pas = 1; return _pozDeseneaza(); }
+  P.de = data; P.T.forEach(_pozLeaga); P.pas = 3; _pozDeseneaza();
+}
+const _pozPeLinii = zi => { const L = {}; for(const [k, v] of Object.entries(_pozAcum(zi))){ const [n, l] = k.split('/'); (L[l] = L[l] || {})[n] = v; } return L; };
+// linia, turele și orele unui tabel, față de ce e acum în aplicație
+function _pozLeaga(t, pastreaza){
+  const L = _pozPeLinii(t.zi);
+  if(!t.lnMan){ const x = PozInd.linia(t.o, L); t.ln = x.ln; t.lnDa = x.da; }
+  const N = PozInd.ture(t.o, L[t.ln] || {});
+  t.rinduri.forEach((q, i) => { if(!q.turMan){ q.tur = N[i].nr; q.turDa = N[i].da; } const a = (L[t.ln] || {})[q.tur] || null; q.ac = a; const d = PozInd.rand(t.o.fel, q.r.c, q.r.e, a && q.turDa ? a : null); q.v = d.v.map((x, j) => q.man[j] != null ? q.man[j] : x); q.da = d.da; q.e = q.eMan || d.e; q.fara = d.fara; });
+}
+const _pozCheie = (t, q) => `${q.tur}/${t.ln}`;
+const _pozNes = (t, q) => !q.ok && (!q.turDa || q.da.some((x, j) => q.e[j] && !x));   // mai e ceva nesigur pe rând
+// toate ce trebuie lămurite + comparația cu aplicația
+function _pozStare(){
+  const S = { linii:[], ture:[], lipsa:[], dublu:[], sch:[], noi:[], la:0, n:0 }, vaz = {};
+  POZ.T.forEach((t, ti) => {
+    if(!t.ln || !t.lnDa){ S.linii.push(ti); S.n += t.rinduri.length; return; }
+    t.rinduri.forEach((q, qi) => { S.n++;
+      if(_pozNes(t, q) || !q.tur){ S.ture.push([ti, qi]); return; }
+      const k = t.zi + '|' + _pozCheie(t, q); if(vaz[k]){ const [a, b] = vaz[k], w = POZ.T[a].rinduri[b]; if(JSON.stringify(w.v) === JSON.stringify(q.v)){ S.n--; return; } S.dublu.push([ti, qi]); return; } vaz[k] = [ti, qi];
+      if(!q.ac) S.noi.push([ti, qi]); else if(q.v.some((x, j) => (q.e[j] ? x : null) !== q.ac[j])) S.sch.push([ti, qi]); else S.la++; });
+  });
+  if(!S.linii.length && !S.ture.length){ const L = {}; POZ.T.forEach(t => { (L[t.zi + '|' + t.ln] = L[t.zi + '|' + t.ln] || new Set()); t.rinduri.forEach(q => L[t.zi + '|' + t.ln].add(String(q.tur))); });
+    for(const [zl, set] of Object.entries(L)){ const [zi, ln] = zl.split('|'); Object.keys(_pozAcum(zi)).filter(k => k.split('/')[1] === ln && !set.has(k.split('/')[0])).forEach(k => S.lipsa.push([zi, k])); } }
+  S.ramase = S.linii.length + S.ture.length + S.dublu.length + S.lipsa.filter(([z, k]) => !POZ.lipsa[z + '|' + k]).length;
+  return S;
+}
+const _pozImg = (t, c, h) => { if(!c) return ''; const k = '_i' + h; if(!c[k]) c[k] = t.R.bucata(c).toDataURL('image/png'); return `<img src="${c[k]}" alt="de pe foaie" style="height:${h}px;max-width:46%;border-radius:8px;background:#e5e7eb;">`; };
+const _POZ_O = ['Iese, sch. 1', 'Retrage, sch. 1', 'Iese, sch. 2', 'Retrage, sch. 2'];
+const _pozCas = (t, q, j) => t.o.fel === 'excel' && j === 1 && !q.r.e[1] ? q.r.r[3] : q.r.r[j + 1];
+function _pozCard(ti, qi, tot){   // cartonașul unui tur: doar ce nu e sigur (sau tot, când îl deschizi tu)
+  const t = POZ.T[ti], q = t.rinduri[qi], ord = q.v.map((x, j) => q.e[j] && (tot || !q.da[j]) ? j : -1).filter(j => j >= 0), stb = t.o.fel === 'stb';
+  const inp = (id, val, lab) => `<input id="${id}" aria-label="${lab}" value="${val}" inputmode="${id.endsWith('t') ? 'numeric' : 'decimal'}" autocomplete="off" oninput="_pozSoc(${ti},${qi})" style="flex:1;min-width:0;width:80px;background:#0b0f1a;border:1.5px solid #fbbf24;border-radius:10px;padding:10px;color:#fff;font-size:1.05rem;font-weight:900;text-align:center;">`;
+  return `<div id="poz-c-${ti}-${qi}" style="${_pozK}border:1px solid ${tot ? '#60a5fa' : '#fbbf24'};"><div style="font-weight:900;font-size:0.84rem;color:${tot ? '#93c5fd' : '#fbbf24'};">${tot ? '✎' : 'De verificat:'} turul ${q.tur || '?'}/${esc(t.ln)}</div><div style="font-size:0.66rem;color:#94a3b8;margin:2px 0 4px;">${_pozZiN(t.zi)}${q.ac ? ' · în aplicație acum: ' + [q.ac[0] != null ? PozInd.mm(q.ac[0]) + '–' + PozInd.mm(q.ac[1]) : '', q.ac[2] != null ? PozInd.mm(q.ac[2]) + '–' + PozInd.mm(q.ac[3]) : ''].filter(Boolean).join(' · ') : ' · tur nou'}</div>
+    ${!q.turDa || tot || !q.tur ? `<div style="display:flex;align-items:center;gap:10px;margin-top:8px;"><span style="width:96px;font-size:0.7rem;color:#cbd5e1;">Numărul turului</span>${_pozImg(t, q.r.r[0], 38)}${inp(`poz-${ti}-${qi}-t`, q.tur || '', 'Numărul turului')}</div>` : ''}
+    ${ord.map(j => `<div style="display:flex;align-items:center;gap:10px;margin-top:8px;"><span style="width:96px;flex:none;font-size:0.7rem;color:#cbd5e1;">${_POZ_O[j]}</span>${q.fara && j === 3 ? '<span style="font-size:0.66rem;color:#94a3b8;">nu e scrisă pe foaie</span>' : _pozImg(t, _pozCas(t, q, j), 38)}${inp(`poz-${ti}-${qi}-${j}`, q.v[j] != null ? PozInd.mm(q.v[j]) : '', _POZ_O[j])}</div>`).join('')}
+    ${ord.some(j => j > 0 && q.v[j] == null) ? '<div style="font-size:0.66rem;color:#94a3b8;margin-top:8px;">Dacă pe foaie nu scrie nimic acolo, lasă gol.</div>' : ''}
+    <div id="poz-s-${ti}-${qi}" aria-live="polite" style="font-size:0.68rem;font-weight:800;margin-top:8px;min-height:1em;">${_pozSocTxt(ti, qi)}</div>
+    ${_pozB(`pozaBine(${ti},${qi})`, '✓ E bine așa', 'margin-top:6px;border:none;background:#22c55e;color:#04110b;')}</div>`;
+}
+function _pozDinCard(ti, qi){ const q = POZ.T[ti].rinduri[qi], g = j => document.getElementById(`poz-${ti}-${qi}-${j}`), v = q.v.slice(); for(let j = 0; j < 4; j++){ const e = g(j); if(e) v[j] = e.value.trim() ? _pozMin(e.value) : null; } const e = g('t'); return { v, tur:e ? (parseInt(e.value, 10) || '') : q.tur }; }
+function _pozSocTxt(ti, qi){   // la foile STB: iese la socoteală cu sch 1 / sch 2?
+  const t = POZ.T[ti], q = t.rinduri[qi]; if(t.o.fel !== 'stb') return ''; const { v } = document.getElementById(`poz-c-${ti}-${qi}`) ? _pozDinCard(ti, qi) : q;
+  return [[0, 1, 4], [2, 3, 5]].map(([a, b, d], i) => { if(!q.e[a] || v[a] == null || v[b] == null) return ''; const du = PozInd.inv(v[a], v[b]), ok = q.r.c[d][du] >= 0.5; return `<span style="color:${ok ? '#86efac' : '#fbbf24'};margin-right:12px;">${ok ? '✓' : '⚠'} sch ${i + 1}: ${Math.floor(du / 60)}.${String(du % 60).padStart(2, '0')}${ok ? '' : ' (verifică pe foaie)'}</span>`; }).join('');
+}
+function _pozSoc(ti, qi){ const s = document.getElementById(`poz-s-${ti}-${qi}`); if(s) s.innerHTML = _pozSocTxt(ti, qi); }
+function pozaBine(ti, qi){
+  const t = POZ.T[ti], q = t.rinduri[qi], { v, tur } = _pozDinCard(ti, qi), s = document.getElementById(`poz-s-${ti}-${qi}`), nu = x => { if(s) s.innerHTML = `<span style="color:#f87171;">${x}</span>`; };
+  if(!(tur >= 1 && tur <= 199)) return nu('Scrie numărul turului.');
+  const e = q.e.slice(); if(v[1] == null && v[2] != null) v[1] = v[2]; if(v[2] == null && v[3] == null) e[2] = e[3] = false;   // lăsat gol = pe foaie nu scrie nimic acolo
+  for(let j = 0; j < 4; j++) if(e[j] && v[j] == null) return nu(`Scrie ora la „${_POZ_O[j]}”, de exemplu 14:25.`);
+  for(const [a, b] of [[0, 1], [2, 3]]) if(e[a] && e[b]){ const d = PozInd.inv(v[a], v[b]); if(d < 60 || d > 15 * 60) return nu(`Schimbul ${a ? 2 : 1} iese de ${Math.floor(d / 60)} ore și ${d % 60} minute. Verifică orele.`); }
+  q.eMan = e; q.man = v.map((x, j) => e[j] ? x : null); q.tur = tur; q.turMan = true; q.turDa = true; q.ok = true; q.deschis = false; _pozLeaga(t); _pozDeseneaza();
+}
+function pozaLinia(ti){ const t = POZ.T[ti], x = (document.getElementById('poz-l-' + ti) || {}).value || ''; const l = linieIntern(x); if(!/^\w{1,4}$/.test(l)){ alert('Scrie numărul liniei.'); return; } t.ln = l; t.lnMan = true; t.lnDa = true; _pozLeaga(t); _pozDeseneaza(); }
+function pozaZiua(ti, z){ const t = POZ.T[ti]; t.zi = z; t.rinduri.forEach(q => { if(!q.ok) q.turMan = false; }); _pozLeaga(t); POZ.lipsa = {}; _pozDeseneaza(); }
+function pozaLipsa(k, v){ POZ.lipsa[k] = v; _pozDeseneaza(); }
+function pozaTotLipsa(v){ _pozStare().lipsa.forEach(([z, k]) => { POZ.lipsa[z + '|' + k] = POZ.lipsa[z + '|' + k] || v; }); _pozDeseneaza(); }
+function pozaModifica(ti, qi){ const q = POZ.T[ti].rinduri[qi]; q.deschis = !q.deschis; _pozDeseneaza(); }
+function _pozVerifica(){
+  const ov = document.getElementById('poz-ov'), S = _pozStare(), sus = ov.querySelector('#poz-scroll')?.scrollTop || 0;
+  const cut = (n, t, c) => `<div style="flex:1;background:#111827;border-radius:12px;padding:9px 2px;text-align:center;font-size:0.6rem;color:#94a3b8;"><b style="display:block;font-size:1.15rem;color:${c};">${n}</b>${t}</div>`;
+  const o2 = (a, b) => a == null ? '—' : PozInd.mm(a) + '–' + (b == null ? '?' : PozInd.mm(b));
+  const rand = ([ti, qi], nou) => { const t = POZ.T[ti], q = t.rinduri[qi]; if(q.deschis) return _pozCard(ti, qi, true);
+    const dif = [0, 1, 2, 3].filter(j => q.e[j] && (!q.ac || q.ac[j] !== q.v[j])).filter(j => !(j === 2 && q.v[1] === q.v[2] && q.ac && q.ac[1] === q.ac[2]));
+    return `<div onclick="pozaModifica(${ti},${qi})" role="button" tabindex="0" style="border-top:1px solid #1e2d47;padding:10px 0;cursor:pointer;"><div style="display:flex;align-items:baseline;gap:8px;"><b style="font-size:0.84rem;">${q.tur}/${esc(t.ln)}</b><span style="font-size:0.62rem;color:#94a3b8;">${_pozZiN(t.zi)}</span><span style="margin-left:auto;font-size:0.66rem;color:#60a5fa;">✎ schimbă</span></div>
+      ${nou ? `<div style="font-size:0.8rem;color:#86efac;font-weight:800;margin-top:3px;">${[q.e[0] ? o2(q.v[0], q.v[1]) : '', q.e[2] ? o2(q.v[2], q.v[3]) : ''].filter(Boolean).join(' · ')}</div>` : ''}
+      ${q.ac && q.ac[2] != null && !q.e[2] ? '<div style="font-size:0.7rem;color:#fbbf24;margin-top:3px;">pe foaie nu mai are schimbul 2</div>' : ''}
+      ${dif.map(j => `<div style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:0.74rem;"><span style="width:92px;flex:none;color:#94a3b8;font-size:0.66rem;">${_POZ_O[j]}</span>${_pozImg(t, _pozCas(t, q, j), 28)}<span>${q.ac && q.ac[j] != null ? `<s style="color:#64748b;">${PozInd.mm(q.ac[j])}</s> ` : ''}<b style="color:#86efac;">${PozInd.mm(q.v[j])}</b></span></div>`).join('')}
+      ${q.e[2] && q.v[1] !== q.v[2] ? `<div style="font-size:0.64rem;color:#fbbf24;margin-top:5px;">schimbul 2 iese din ${_pozBus() ? 'garaj' : 'depou'}</div>` : ''}</div>`; };
+  const tit = (t, c) => `<div style="font-weight:900;font-size:0.84rem;color:${c};margin:16px 0 8px;">${t}</div>`;
+  const linii = [...new Set(Object.keys(_pozAcum('l')).concat(Object.keys(_pozAcum(_pozBus() ? 'd' : 'w'))).map(k => k.split('/')[1]))].sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0));
+  ov.innerHTML = _pozCap('Ce am citit din poză', _pozNume()) + `<div id="poz-scroll" style="flex:1;overflow-y:auto;padding:14px 16px 20px;">
+    ${POZ.er ? `<div role="alert" style="${_pozK}border:1px solid #f87171;color:#fecaca;font-size:0.74rem;line-height:1.5;">${POZ.er}</div>` : ''}
+    <div style="display:flex;gap:6px;">${cut(S.n, 'ture', '#e2e8f0')}${cut(S.la, 'la fel', '#86efac')}${cut(S.sch.length + S.noi.length, 'schimbate', '#60a5fa')}${cut(S.ramase, 'de verificat', S.ramase ? '#fbbf24' : '#86efac')}</div>
+    <details style="${_pozK}margin-top:10px;"><summary style="font-size:0.74rem;font-weight:800;cursor:pointer;min-height:28px;">Am citit liniile ${[...new Set(POZ.T.map(t => t.ln || '?'))].map(esc).join(', ')} · vezi poza</summary><div style="font-size:0.68rem;color:#94a3b8;margin:8px 0;line-height:1.5;">Ce e în chenar verde a fost citit. Dacă un tabel n-are chenar, nu e luat.</div>${POZ.poze.filter(p => p.mic).map(p => `<img src="${p.mic}" alt="Poza cu tabelele citite" style="width:100%;border-radius:10px;margin-bottom:8px;">`).join('')}
+      ${POZ.T.map((t, ti) => `<div style="border-top:1px solid #1e2d47;padding:8px 0;display:flex;align-items:center;gap:8px;font-size:0.72rem;"><b style="width:74px;">Linia ${esc(t.ln || '?')}</b><select aria-label="Ziua pentru linia ${esc(t.ln)}" onchange="pozaZiua(${ti},this.value)" style="flex:1;min-width:0;${_ST}">${_pozZile().map(([z, n]) => `<option value="${z}" ${t.zi === z ? 'selected' : ''}>${n}</option>`).join('')}</select><button onclick="POZ.T[${ti}].lnDa=false;POZ.T[${ti}].lnMan=false;POZ.T[${ti}].lnDin=1;_pozDeseneaza();document.getElementById('poz-l-${ti}')?.focus()" style="min-height:40px;padding:0 12px;border-radius:10px;border:1px solid #334155;background:none;color:#cbd5e1;font-size:0.7rem;font-weight:800;">altă linie</button></div>`).join('')}</details>
+    ${S.ramase ? tit('De verificat', '#fbbf24') : ''}
+    ${S.linii.map(ti => { const t = POZ.T[ti]; return `<div style="${_pozK}border:1px solid #fbbf24;"><b style="font-size:0.84rem;color:#fbbf24;">Ce linie e tabelul ăsta?</b><div style="margin:8px 0;">${t.o.cl ? `<img src="${t.R.bucata(t.o.cl).toDataURL()}" alt="Capul tabelului" style="max-width:100%;max-height:54px;border-radius:8px;">` : ''}</div><div style="font-size:0.68rem;color:#94a3b8;">${_pozZiN(t.zi)} · ${t.rinduri.length === 1 ? '1 tur' : t.rinduri.length + ' ture'}: ${t.rinduri.map(q => q.tur || '?').join(', ')}</div><div style="display:flex;gap:8px;margin-top:8px;"><input id="poz-l-${ti}" list="poz-linii" aria-label="Numărul liniei" value="${esc(t.ln)}" inputmode="numeric" style="flex:1;min-width:0;background:#0b0f1a;border:1.5px solid #fbbf24;border-radius:10px;padding:10px;color:#fff;font-size:1.05rem;font-weight:900;text-align:center;"><button onclick="pozaLinia(${ti})" style="min-width:110px;min-height:46px;border:none;border-radius:11px;background:#22c55e;color:#04110b;font-weight:900;font-size:0.8rem;">✓ E bine</button></div></div>`; }).join('')}<datalist id="poz-linii">${linii.map(l => `<option value="${esc(l)}">`).join('')}</datalist>
+    ${S.ture.map(([a, b]) => _pozCard(a, b, false)).join('')}
+    ${S.dublu.map(([a, b]) => `<div style="font-size:0.72rem;color:#fbbf24;margin-bottom:6px;">⚠ Turul ${POZ.T[a].rinduri[b].tur}/${esc(POZ.T[a].ln)} apare de două ori, cu ore diferite. Schimbă numărul sau orele:</div>${_pozCard(a, b, true)}`).join('')}
+    ${S.lipsa.length ? `<div style="${_pozK}border:1px solid ${S.lipsa.some(([z, k]) => !POZ.lipsa[z + '|' + k]) ? '#fbbf24' : '#1e2d47'};"><b style="font-size:0.84rem;">Nu sunt pe foaie</b><div style="font-size:0.68rem;color:#94a3b8;line-height:1.5;margin:4px 0 8px;">Turele astea sunt acum în aplicație, dar în poză nu le-am găsit.</div>${S.lipsa.map(([z, k]) => { const r = z + '|' + k, v = POZ.lipsa[r], b = (x, n, c) => `<button onclick="pozaLipsa('${escAttr(r)}','${x}')" aria-pressed="${v === x}" style="flex:1;min-height:42px;border-radius:10px;font-size:0.72rem;font-weight:800;border:1px solid ${v === x ? c : '#334155'};background:${v === x ? c : 'none'};color:${v === x ? '#04110b' : '#cbd5e1'};">${n}</button>`; return `<div style="border-top:1px solid #1e2d47;padding:8px 0;"><div style="font-size:0.76rem;font-weight:800;margin-bottom:6px;">${esc(k)} <span style="font-weight:400;color:#94a3b8;font-size:0.66rem;">${_pozZiN(z)}</span></div><div style="display:flex;gap:7px;">${b('scot', 'Scoate-l', '#f87171')}${b('las', 'Lasă-l cum e', '#60a5fa')}</div></div>`; }).join('')}${S.lipsa.filter(([z, k]) => !POZ.lipsa[z + '|' + k]).length > 2 ? _pozB("pozaTotLipsa('scot')", 'Scoate-le pe toate', 'margin-top:8px;border:1px solid #f87171;background:none;color:#f87171;') : ''}</div>` : ''}
+    ${S.sch.length ? tit('Ce se schimbă', '#60a5fa') + S.sch.map(x => rand(x, false)).join('') : ''}
+    ${S.noi.length ? tit('Ture noi', '#86efac') + S.noi.map(x => rand(x, true)).join('') : ''}
+    ${!S.ramase && !S.sch.length && !S.noi.length && !Object.values(POZ.lipsa).includes('scot') ? `<div style="${_pozK}margin-top:14px;font-size:0.78rem;color:#86efac;">✓ Totul e la fel ca în aplicație. Nu e nimic de publicat.</div>` : ''}
+    <div style="${_pozK}margin-top:16px;"><b style="font-size:0.8rem;">Valabili de la</b><input type="date" aria-label="Valabili de la" value="${esc(POZ.de)}" onchange="POZ.de=this.value" style="width:100%;margin-top:8px;${_ST}font-size:0.86rem;"><div style="font-size:0.66rem;color:#94a3b8;margin-top:6px;">${POZ.de ? 'Cea mai nouă dată de pe foaie. Schimb-o dacă nu e bună.' : 'Data n-am putut-o citi. Scrie-o de pe foaie.'}</div></div></div>
+    <div style="flex-shrink:0;padding:10px 16px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid #1e2d47;background:#0b0f1a;">${_pozB('pozaContinua()', S.ramase ? `Mai ${S.ramase === 1 ? 'e 1 lucru' : 'sunt ' + S.ramase + ' lucruri'} de verificat` : 'Continuă la „Revizuiește” →', `border:none;background:${S.ramase ? '#1e293b' : '#60a5fa'};color:${S.ramase ? '#94a3b8' : '#04111f'};`)}</div>`;
+  const sc = ov.querySelector('#poz-scroll'); if(sc) sc.scrollTop = sus;
+}
+// fișierul gata făcut, ca cel de la Claude: trece mai departe prin drumul obișnuit
+function _pozFisier(){
+  const J = _pozBus() ? { tip:'ore-autobaza', baza:POZ.baza, de:POZ.de, scoate:true, sursa:'citit din poză' } : { dep:POZ.dep, de:POZ.de, liniiComplete:true, zl:{}, we:{} };
+  const h = PozInd.mm, pune = (zi, k, x) => { for(const z of (_pozBus() ? zi.split('') : [zi === 'l' ? 'zl' : 'we'])) (J[z] = J[z] || {})[k] = JSON.parse(JSON.stringify(x)); };
+  for(const t of POZ.T) for(const q of t.rinduri){
+    const k = _pozCheie(t, q), v = q.v, vechi = _pozBrut(t.zi, k), s1 = q.e[0], s2 = q.e[2], rupt = s1 && s2 && v[1] !== v[2];
+    if(_pozBus()){
+      const x = {}; if(s1) x[!s2 && ((vechi && vechi['0']) || (!vechi && v[0] >= 20 * 60)) ? '0' : '1'] = [h(v[0]), h(v[1])]; if(s2) x['2'] = [h(v[2]), h(v[3])]; if(rupt) x.g2 = 1; pune(t.zi, k, x);
+    } else {
+      const c = s => (vechi && vechi[s] && vechi[s].c) || '', x = { linie:(vechi && vechi.linie) || t.ln };
+      if(s1) x.s1 = Object.assign({ i:h(v[0]), r:h(v[1]), c:c('s1') }, vechi && vechi.s1 && vechi.s1.d ? { d:true } : {}, vechi && vechi.s1 && vechi.s1.dep ? { dep:vechi.s1.dep } : {});
+      if(s2) x.s2 = Object.assign({ i:h(v[2]), r:h(v[3]), c:c('s2'), d:!!rupt }, rupt && vechi && vechi.s2 && vechi.s2.dep ? { dep:vechi.s2.dep } : {});
+      pune(t.zi, k, x);
+    }
+  }
+  for(const [r, ce] of Object.entries(POZ.lipsa)) if(ce === 'las'){ const [zi, k] = r.split('|'), x = _pozBrut(zi, k); if(x) pune(zi, k, x); }
+  if(!_pozBus()) _tmpCapete(J, POZ.dep);   // turele noi: capătul cel mai des întâlnit pe linie (se vede și se schimbă la pasul următor)
+  return J;
+}
+async function pozaContinua(){
+  const S = _pozStare();
+  if(S.ramase){ document.querySelector('#poz-scroll [style*="#fbbf24"]')?.scrollIntoView({ behavior:'smooth', block:'start' }); return; }
+  if(!POZ.de){ alert('Scrie data de la care sunt valabili.'); return; }
+  const J = _pozFisier(), f = new File([JSON.stringify(J)], 'Foaia din poză.json', { type:'application/json' }), { dep, baza, de } = POZ;
+  pozaInchide(true);
+  if(dep === 'autobuze' || dep === 'troleibuze'){
+    if(document.getElementById('indw-ov')) indNouInchide();
+    indDeschide(dep, 'admin', baza); await _iePdf({ files:[f], value:'' });
+  } else {
+    document.getElementById('ind-editor')?.remove(); indNouDeschide(); INW.dep = dep; INW.de = de; _indwDeseneaza(); await indwFisier({ files:[f], value:'' });
+  }
+}
+// ── sfârșit „citit din poză” ──
 function indwContinua(){
   const st = document.getElementById('indw-st');
   INW.dep = document.getElementById('indw-dep')?.value || INW.dep;
@@ -10757,7 +11276,8 @@ function _repPrimitaHtml(gi, cuTitlu){
   let bt = '';
   if(nTot) bt += _repBtn('#60a5fa', '#04111f', nf ? `⬇ Descarcă${nf > 1 ? ' (' + nf + ')' : ''}` : `⬇ Din nou${nTot > 1 ? ' (' + nTot + ')' : ''}`, `adminPrimiteDescarca(${gi})`);
   if(!x.nou && x.tip === 'rep' && arePdf) bt = _repBtn('#22c55e', '#04110b', 'Urcă PDF-ul ›', `adminPrimiteUrca(${gi})`) + bt;
-  if(!x.nou && x.tip === 'ind') bt = _repBtn('#22c55e', '#04110b', 'Deschide în Indicatori ›', arePdf ? `adminPrimiteUrca(${gi})` : `_repIndDeschide(${gi})`) + bt;
+  const arePoza = cuFis.some(y => (y.fisiere || []).some(f => /^image\//.test(f.tip || '')));
+  if(!x.nou && x.tip === 'ind') bt = (arePoza ? _repBtn('#22c55e', '#04110b', '📷 Citește poza ›', `adminPrimitePoza(${gi})`) : '') + _repBtn(arePoza ? 'none' : '#22c55e', arePoza ? '#86efac' : '#04110b', 'Deschide în Indicatori ›', arePdf ? `adminPrimiteUrca(${gi})` : `_repIndDeschide(${gi})`, arePoza ? '#22c55e' : '') + bt;   // [23.5]
   if(!gata) bt += _repBtn('none', '#94a3b8', '✓ Gata', `adminPrimiteGata(${gi})`, '#64748b');
   bt += _repBtn('none', '#94a3b8', '🗑', `adminPrimiteSterge(${gi})`, '#475569');
   return `<div style="padding:9px 0;border-top:1px solid #1e2d47;">
@@ -14011,6 +14531,17 @@ async function adminPrimiteUrca(gi){
     if(document.getElementById('ind-editor')) _iePdf({ files:[f], value:'' });
   }
   if((y.fisiere || []).length === 1 && !y.descarcat){ adminCerere({ actiune:'trimiteDescarcat', id: y.id }).then(() => adminPrimite()).catch(() => {}); }
+}
+async function adminPrimitePoza(gi){   // [23.5] pozele cu indicatori merg direct la citit, fără descărcare
+  const gr = (window._primiteGrupe || [])[gi]; if(!gr) return;
+  const de = []; gr.filter(y => y.areFisiere !== false).forEach(y => (y.fisiere || []).forEach((f, k) => { if(/^image\//.test(f.tip || '')) de.push([y, k, f]); }));
+  showFbToast(de.length > 1 ? `⏳ Iau cele ${Math.min(6, de.length)} poze…` : '⏳ Iau poza…');
+  const F = [], vaz = new Set(); let er = '';
+  for(const [y, k, f] of de.slice(0, 6)) try{ const b = await _primiteBlob(y.id, k, f), a = new Uint8Array(await b.arrayBuffer()); let h = a.length; for(let i = 0; i < a.length; i += 101) h = (h * 31 + a[i]) | 0; if(!vaz.has(h)){ vaz.add(h); F.push(b); } }catch(e){ er = e.message || String(e); }
+  if(!F.length){ alert('N-am putut lua poza: ' + (er || 'nu sunt poze')); return; }
+  const b = gr[0].baza || '';
+  pozaDeschide({ dep:b.startsWith('bus_') ? 'autobuze' : b, baza:b.startsWith('bus_') ? b.slice(4) : '', fisiere:F });
+  if(er){ POZ.er = 'Una dintre poze nu s-a putut lua: ' + esc(er); _pozDeseneaza(); }
 }
 async function adminPrimiteGata(gi){
   const gr = (window._primiteGrupe || [])[gi]; if(!gr) return;
@@ -17893,7 +18424,7 @@ let DB_VICTORIA   = {zl:{},we:{}};
 let DB_LOADED = false;
 // ── Versiunea aplicației — se vede discret lângă titlu, ca să știi sigur
 // că rulează ultimul fișier urcat. Crește la fiecare index.html nou.
-const APP_VERSION = '23.4';   // [23.4] Fișiere primite: când sunt mai multe, fiecare are butonul lui de descărcare (se salva doar ultimul) · [23.3] 📻 Radio redesenat: preferatele pe un ecran, toate posturile pe feluri, aranjare prin tragere, înainte / înapoi · [23.2] iPhone: butoanele din rapoartele PDF (foi de parcurs), agendă, Indicatori noi și Confidențialitate stăteau sub ceas și nu se puteau apăsa · [23.1] Admin → Mesaje → 🎉 Felicitări: poze pentru sărbători și urări pentru cei care își serbează numele, programate pe zile · [23.0] Felicitarea de Anul Nou la deschidere (31.12 – 02.01, o singură dată) · [22.9] Număr scris greșit și apoi corectat: programul celuilalt coleg nu mai rămâne în telefon, iar al tău revine · [22.8] Foaia cu două rânduri la același om: intră doar tura de pe rândul de sus; fracția și-o pune colegul · [22.7] Notificări: butonul nu mai pare gol; pașii apar când telefonul nu pune întrebarea · [22.6] Verificarea notificărilor: tura schimbată ajunge și dacă închizi aplicația, oprit–pornit, permisiune retrasă · [22.5] Pornirea notificărilor nu mai rămâne blocată fără mesaj · [22.4] PDF-urile cu textul scris de două ori (Vatra Luminoasă) se citesc corect · [22.3] „Vezi ›” duce chiar la foaia trimisă, și când e pe cealaltă lună · [22.2] ecranul de blocare: conversația cu adminul și poza cu fluturașul · [22.1] „Zile la rând” nu mai rămâne gol când redeschizi panoul · [22.0] turele vagoanelor din GPS: ieșirea celor care dorm lângă șine, turele Titan / București Noi, turele scrise la două depouri, capătul schimbului · [21.9] Dispozitiv nou cu legitimația: numele știut se caută în tot ce s-a citit de pe card, nu doar într-un rând · [21.8] Foi de parcurs: în zilele de parc de sărbătoare echipajul vine din turele trecute de colegi, nu din foaia lunară · [21.7] ecranul de blocare spune din ce zi poate fi scos numărul din aplicație · [21.6] Legitimații: câți colegi sunt neverificați și, la 5 / 10 / 15 zile după blocare, scoaterea lor odată (programul se mai ține 30 de zile) · [21.5] legitimația: data și ora de pe poză nu mai trec drept „alt număr pe card”, iar la card tocit se spune că numărul e găsit · [21.4] Mers live: autobuzele de Ilfov (IF…) nu mai apar pe liniile de tramvai · [21.3] repartizarea pe jumătate de lună (1–15 / 16–31): fără alarma „fără cod”, iar a doua foaie nu mai șterge zilele din prima · [21.2] Depou ↔ capăt: apare și Giurgiu – Faur (linia 23), după indicatori; scoasă Colentina – Piața Sf. Gheorghe · [21.1] linia 41 (București Noi): dimineața acces la Ghencea; Depou ↔ capăt: scoase traseele care nu există (Victoria – Pasaj Colentina și Piața Presei, Militari – Șura Mare, Colentina – Romprim, Alexandria – Cartier Giulești) · [21.0] Depou ↔ capăt: din detaliul unui capăt te întorci cu „‹ Înapoi la toate capetele”, mereu la vedere · [20.9] pagina Acasă pe tabletă: benzile de pe poză se citesc, cardurile late; culcată: poza în stânga, cardurile în dreapta; depourile pe două coloane · [20.8] pe tabletă: antetul cu poza întreagă, litere mai mari, ferestre mai late, panoul de admin pe tot ecranul; la „Depou ↔ capăt”, km lângă minute · [20.7] notificările se pot opri și rămân oprite: push, alertele dinainte de tură (și ultima alertă se poate scoate) și cea de seară · [20.6] două vagoane ieșite deodată nu-și mai schimbă turele (244 și 3897 pe linia 11); vagonul ajuns pe linie nu mai apare că vine din depou · [20.5] vagonul care intră în depou și iese iar pe aceeași linie își păstrează tura · [20.4] Mers live arată și tramvaiele care vin din depou: tura, vagonul, unde și când intră pe linie, dacă intră înaintea ta · [20.3] Foi de parcurs: lista restrânsă pe depouri, căutarea tramvaiului sus și mai mare · [20.2] raportul din depou la capăt, aranjat pe depouri; Dudești fără liniile 11 și 23 și fără acces la C.F.R. Progresul · [20.1] raportul din depou la capăt: același drum pe două linii apare o singură dată, ieșirile prinse târziu nu mai intră (Victoria → Banu Manta) · [20.0] sosirea la capăt se notează și când STB dă vagonul pe altă linie (121, accesul la Banu Manta) · [19.9] două vagoane ieșite pe dos din depou își iau turele după ordinea intrărilor (3886/3887) · vagonul intrat în depou nu mai apare pe linie în Mers live · [19.8] vagonul ieșit după-amiaza în locul altuia primește tura lui (327 pe 6/1) · [19.7] tramvaiele nu mai sar de pe un sens pe altul în Mers live (sensul se ia din mers); R apare mai repede, iar vagonul care se retrage nu mai dispare · [19.6] parc de sărbătoare: ziua copiată și alerta din telefon iau orele bune · [19.5] parc de sărbătoare: turul care circulă doar la alt depou nu mai ia orele de acolo · [19.4] parc de sărbătoare: în zilele puse de admin se iau orele de weekend · [19.3] din Depoul Victoria nu se iese direct la Aeroport Băneasa · [19.2] minutele din depou la capăt: fără capetele de la poartă și fără capete scrise greșit (Colentina → Pantelimon) · [19.1] Mers live: vagoanele la locul lor pe stații, numărul și tura pe un rând · [19.0] vagonul prins târziu de GPS: ora ieșirii se socotește înapoi de la primul capăt · [18.9] minutele din depou la capăt, fără drumurile imposibile; vecinii inversați se pun la rând · [18.8] vagoanele cu ora aproximativă se pun strict la rând între cele sigure (linia 41) · [18.7] capătul de aseară nu mai intră în foaia de azi (vagoane fără tură pe 41) · [18.6] turele la rând și pe depouri (linia 41); ora sigură are întâietate · [18.5] vagoanele prinse târziu de GPS își iau tura după rândul de pe linie · [18.4] turele inversate se îndreaptă după ordinea vagoanelor pe linie (401 cu 415) · [18.3] tura la vagoanele cu ieșirea notată greșit (208, 410, 3885, 4016) · [18.2] troleibuzele date de STB pe linii de tramvai nu mai iau turele tramvaielor · [18.1] Foi de parcurs: devierile de pe traseu (ora ieșirii, capătul unde ajunge, ora revenirii), de pe 23.12 · [18.0] Mers live: vagonul cu două aparate apare doar pe linia turei lui (411) · [17.9] tura de dimineață nu mai rămâne ocupată de o potrivire slabă (411) · [17.8] tura și la vagoanele ieșite târziu din depou, după locul schimbului (405) · [17.7] vagonul își ia tura de dimineață și când iese în altă ordine decât turele (411) · [17.6] Mers live: vagonul care iese din nou din depou după-amiaza își reia tura de dimineață; 417 rămâne pe linia lui · [17.5] Mers live: fără autobuze / troleibuze puse greșit pe tramvai (6811, 5240), 417 la locul lui · [17.4] „R” și la vagoanele cu două aparate GPS (411), ture mai sigure (405, 3865 / 3896) · [17.3] Mers live: „R” sub vagonul care se retrage la depou · [17.2] Mers live: tura fiecărui vagon (T23) sub număr · [17.1] Legitimația: căsuța „Nu ai legitimația scanată” cu buton pe prima pagină, permanentă; fereastra nu mai apare singură la intrare · [17.0] Tramvaiul 417 recunoscut după înmatriculare (B15466) · [16.99] Vagoanele recunoscute după GPS: tramvaiele trimise fără înmatriculare nu mai sunt sărite, numărul din tabelul flotei, scoasă o corectură veche (codul GPS 209 nu mai e 3847) · [16.98] Foi de parcurs: turele Titanului de pe 4, 7, 27 pot ieși iar și din Giurgiu, și din Dudești (doar linia 23 e numai din Giurgiu) · [16.97] Foi de parcurs: turele Titanului pe depouri după linie (23 din Giurgiu; 4, 7, 27 din Dudești) · [16.96] Foi de parcurs: schimbul și tura din programul omului din aplicație (nu mai apar „10154?, 11865?”); fără intrarea de aseară; tura care se termină în depou nu mai e dată unui tramvai care a mers mai departe pe linie · [16.95] Foi de parcurs: tramvaiele văzute abia pe linie (GPS oprit peste noapte) primesc ieșirea și tura; tura se verifică și după sfârșitul schimbului 1 · [16.94] Foi de parcurs: zilele se aleg din calendar, oricare (nu neapărat la rând), până la 7 · [16.93] Depou ↔ capăt: și retragerea (de la ultimul capăt până la intrarea în depou), cu medii pe ore și PDF · [16.92] Din depou la capăt: liniile cu capătul la poarta depoului (25 Militari, 32 Alexandria, 53 București Noi) au accesul ~1 min · [16.91] Foi de parcurs: omul schimbului 2 în căsuța lui (după orele din repartizare); sosirile pe linia tramvaiului (nu 10 în loc de 1) · [16.90] Foi de parcurs: linia greșită de la STB (1 ↔ 10, aceleași capete și șine) nu mai apare: linia sigură din TPBI, iar o linie fără ture la depoul tramvaiului iese din listă. [16.89] Foi de parcurs: turele se potrivesc după ordinea ieșirilor din depou (tramvaiele unui depou ies în ordinea turelor, cu cam același avans), nu doar după ora cea mai apropiată — pe toate liniile. [16.88] Foi de parcurs: tura depoului propriu are întâietate față de Titan / București Noi; se acceptă ieșiri până la 20 min după ora turei. [16.87] Foi de parcurs: tura se caută și printre turele Titanului (ies din Dudești / Giurgiu) și București Noi (ies din Victoria), după ora ieșirii din depou (de obicei înainte de tură); o tură = un tramvai. [16.86] Foi de parcurs: căutare după numărul de serviciu (zilele lui, tramvaiul de pe tura lui, PDF doar cu schimbul lui). [16.85] Poziția GPS a tramvaielor se citește la 30 de secunde (înainte la un minut); în PDF „13 min” nu se mai rupe pe două rânduri. [16.84] „Din depou la capăt” pe ore: media pe intervale (04–06, 06–10, 10–15, 15–19, 19–24) și oră cu oră, pe card, în detaliu și în PDF. [16.83] Foi de parcurs pe 1–6 zile, cu numerele de serviciu din repartizare (doar Admin); raport nou „Din depou la capăt” (media minutelor de la ieșirea din depou până la primul capăt). [16.82] Admin: swipe-ul stânga / dreapta merge și pe fila „Foi de parcurs” (nu o mai sare). [16.81] Foi de parcurs: ora de plecare sub ora de sosire; ziua despărțită pe schimburi (bandă pe fiecare schimb, linie unde preia schimbul 2). [16.80] Foi de parcurs: la capetele din fața porții depoului (Alexandria, Militari, București Noi), oprirea la capăt nu mai e luată drept intrare în depou. [16.79] Foi de parcurs: km corecți (doar drumul înainte, fără „tremuratul” GPS); o singură oprire la capăt, nu două. [16.78] Foi de parcurs: manevrele din depou (ieșit puțin și intrat iar, fără capăt de linie) nu mai apar pe foaie. [16.77] Foi de parcurs: sosirea și plecarea de la capăt se prind și când STB dă tramvaiul pe altă linie; fără ieșiri false din depou. [16.76] Foi de parcurs: filtrul de linie arată doar tramvaiele care au mers cu adevărat pe linie (câteva minute pe altă linie, date greșit de STB pe șine comune, nu mai contează); numărul tramvaiului ca la Mers live (nu codul aparatului GPS, ex. 64). [16.75] Foi de parcurs: filtre pe depou, linie și schimb (schimbul 1 / 2 după tura din indicatorii de ore), bifezi tramvaiele și „Generează PDF” — pentru fiecare tramvai, la ce oră a ajuns la capăt, capătul, plecarea, cât a stat, cursa (durată și km). [16.74] Panou Admin: filă separată „🛰 Foi de parcurs” (lista zilei pe depouri, foaia fiecărui tramvai, PDF); cardul din Statistici scos. [16.73] Panou → Statistici: „🛰 Foaie de parcurs GPS” pentru tramvaie — serverul citește o dată pe minut pozițiile și ține minte, pentru fiecare tramvai și zi, ieșirea / intrarea în depou, sosirea și plecarea de la capete (cu durata și km fiecărei curse), golurile de semnal și km totali; lista zilei pe depouri, foaia fiecărui tramvai și raport PDF. De acum înainte, păstrat 60 de zile. [16.72] Mers live: numărul dat de TPBI pentru fiecare tramvai (ex. B15466 = 417) e luat ca sigur, iar „vehiculul” fără înmatriculare cu același număr nu mai apare (nici ca „417?”). [16.71] Mers live: același tramvai nu mai apare de două ori pe linie (ex. 411 pe linia 1) — TPBI trimitea și un „vehicul” fără înmatriculare cu același număr; rămâne cel adevărat. [16.70] Panou → Repartiz.: totul pe depouri și autobaze, pe luna aleasă — un rând pentru fiecare (✓ urcată · 📥 primită, de urcat · ✕ lipsă), sus câte sunt urcate și „Amintește celor care lipsesc”; apeși pe rând și vezi ce a trimis colegul și foaia urcată; indicatorii / altceva primite stau separat, uneltele strânse jos. [16.69] Indicatori de ore mai simpli: alegi depoul / autobaza din carduri și ești direct în ea; vezi și schimbi turele în același loc (cu orele fiecărui schimb, la capăt / din garaj); data și anunțul se aleg la „Publică”. [16.68] Mai rapidă: aplicația instalată pornește pe loc din copia indicatorilor (fișierul nou vine în spate); fonturile nu mai opresc afișarea; ~50 KB de cod nefolosit scos; pozele din ghid în fișiere separate. [16.67] Pontaj: mai multe blocări (și def. tehnice) în aceeași zi — „➕ Încă o blocare”, minutele se adună singure; la program se pune doar ce trece de retragere. [16.66] Schimbul ales de om contează: numărul de pe foaie nu mai stă „în așteptare” când schimbul ales e altul decât pe foaie (cei care așteaptă așa intră singuri). [16.65] Acasă: cardul „Știri despre STB” scos. [16.64] Radio: posturile mari întâi (după audiență), + Nostalgia Radio, steluța mai ușor de nimerit, ținut apăsat → meniu. [16.63] Statistici: la „Pe ce linii ai fost” apar și orele pe fiecare linie (17 zile / 135h 40m). [16.62] Legitimații: numele citit greșit se corectează (la „Dispozitiv nou” și din fișă); scrisul cardului căutat mai bine; fără „alt număr” fals. [16.61] Chat: numele nu mai e cerut la fiecare intrare (se ia înapoi după numărul de serviciu; memoria plină nu mai oprește salvarea). [16.60] Legitimații: la „Nu e el” și „Altă poză” adminul îi poate scrie colegului (motive gata scrise); mesajul apare pe telefonul lui. [16.59] chat: fundal cu desene subțiri STB; iarna fulgi, om de zăpadă, brad, cadou, tramvai cu căciulă. [16.58] pozele de sezon: iarnă (decembrie–februarie) în antet și pe ecranul „Alege tipul vehiculului”; se schimbă singure după lună. [16.57] „telefon identic” (același model + aceeași rețea) al altui om, cu telefonul lui, nu mai e alertă la Rezolvă: rând gri ascuns; în fișă „seamănă · alt om”. [16.56] Rezolvă: adminul îi răspunde colegului „în așteptare” (doar pe telefonul lui); după aprobare discuția trece la Mesaje. [16.55] Colegi → Numere verificate cu repartizarea ține cont de legitimație: cei cu 🪪 nu mai apar la „nu apar pe foaie” cu propuneri de alt număr (au listă separată, scurtă) și nici la „programul altcuiva”; 🪪 / „fără 🪪” lângă numere la dubluri și la depou greșit. · [16.54] Antet: butonul 👥 (programul colegilor) nu mai cade pe rândul 2 când Admin are bulină — rândul se strânge singur (fără cuvântul „Depou”, apoi fără 📍). · [16.53] Depoul / autobaza din antet arată ca un buton (📍 … ▾) și apare și în meniul ⋯: „📍 Schimbă depoul / autobaza” (cu unde ești acum). Colegii mutați la altă autobază nu găseau de unde se schimbă. · [16.52] Indicatori autobuze: turele de pe foaie care în aplicație sunt la altă autobază nu mai sunt doar „Sărite” — se văd cu orele de acum și cele de pe foaie, iar adminul le mută cu „↪ Mută-le la …” (în listă apar ca „mutat de la …”). · [16.51] Cererea „număr folosit” trimisă la admin se uită după 7 zile: o cerere veche rămasă în browser (ex. Chrome deschis din Facebook) nu mai ascunde „Scanează legitimația” și nu mai arată caseta mare „Telefonul tău își șterge datele”. · [16.50] Ziua cu detașare se poate modifica: „Intrat în depou la”, suplimentarul și orele schimbate de mână (start / sosire) se păstrează la Salvează (înainte se pierdeau); „Modifică orele manual” pornește de la orele detașării. · [16.49] Telefon cu număr pus, dar neînregistrat pe el (date șterse, deschis din alt loc): la deschidere, la notificări și la salvare apare ecranul „Telefonul nu mai e recunoscut” cu legitimația / cererea, în loc de eroarea „Telefonul nu e înregistrat pe numărul ăsta”. · [16.48] Depoul Colentina, linia 5: accesul e la Aeroport Băneasa (schimbul 1 la toate turele, zi de lucru și weekend, și schimbul 2 la turele care ies din depou). · [16.47] În fereastra zilei, butoanele ‹ › trec la ziua de dinainte / de după fără să închizi fereastra (și peste lună; calendarul din spate trece la luna zilei). Dacă ai schimbat ceva fără să salvezi, aplicația întreabă dacă salvezi. · [16.46] Colegi → Unelte: caseta „⛔ Telefoane respinse” cu toate telefoanele respinse pe toate numerele (numărul, telefonul, când, de ce, cu cine a fost confundat, dacă e și blocat), filtre după motiv și „↺ Anulează respingerea” / „Fișa” pe fiecare rând. · [16.45] În fișa numărului, caseta „⛔ Telefoane respinse”: ce telefon a fost respins pe număr, când și de ce, cu „↺ Anulează respingerea”. Telefonul nu intră singur, doar poate încerca din nou (legitimația sau aprobarea adminului). · [16.44] Legitimația STB cu logo verde (numărul scris cu verde lângă nume) se citește: aplicația caută separat cerneala verde, fără banda albastră a cardului; și când litera din nume trece peste prima cifră. · [16.43] Legitimația tocită, murdară sau cu soare pe ea se recunoaște mai ușor drept card: ajung și bucăți din scrisul ei („DUCATOR”, „GENERALA”, „AUTOBUZ”, „TRAMVAI”…), nu doar „CARD DE IDENTITATE” întreg. · [16.42] Legitimația pozată foarte de aproape (numărul albastru lipit de logo, pe cardul vechi RATB) se citește: aplicația desparte numărul de logo și de banda colorată și îl citește singur. Sfatul de la cameră spune acum să se vadă tot cardul. · [16.41] Legitimația veche RATB (numărul albastru-deschis sub logo) se citește: aplicația caută separat cerneala albastră și o înnegrește, ca logoul mai închis să nu „acopere” numărul. · [16.40] „Număr deja folosit”: întâi „🪪 Scanează legitimația” (mare), apoi „📱 Vreau încă un dispozitiv” (cod sau legitimație); avertismentul „își șterge datele” e un rând mic, care se deschide la atingere; după intrarea cu legitimația omul află că telefonul vechi e încă pe număr și unde îl scoate. · (notele mai vechi: în istoria din GitHub)
+const APP_VERSION = '23.5';   // [23.5] Indicatori de ore citiți direct din poză, în telefon; ce nu e sigur se întreabă · [23.4] Fișiere primite: când sunt mai multe, fiecare are butonul lui de descărcare (se salva doar ultimul) · [23.3] 📻 Radio redesenat: preferatele pe un ecran, toate posturile pe feluri, aranjare prin tragere, înainte / înapoi · [23.2] iPhone: butoanele din rapoartele PDF (foi de parcurs), agendă, Indicatori noi și Confidențialitate stăteau sub ceas și nu se puteau apăsa · [23.1] Admin → Mesaje → 🎉 Felicitări: poze pentru sărbători și urări pentru cei care își serbează numele, programate pe zile · [23.0] Felicitarea de Anul Nou la deschidere (31.12 – 02.01, o singură dată) · [22.9] Număr scris greșit și apoi corectat: programul celuilalt coleg nu mai rămâne în telefon, iar al tău revine · [22.8] Foaia cu două rânduri la același om: intră doar tura de pe rândul de sus; fracția și-o pune colegul · [22.7] Notificări: butonul nu mai pare gol; pașii apar când telefonul nu pune întrebarea · [22.6] Verificarea notificărilor: tura schimbată ajunge și dacă închizi aplicația, oprit–pornit, permisiune retrasă · [22.5] Pornirea notificărilor nu mai rămâne blocată fără mesaj · [22.4] PDF-urile cu textul scris de două ori (Vatra Luminoasă) se citesc corect · [22.3] „Vezi ›” duce chiar la foaia trimisă, și când e pe cealaltă lună · [22.2] ecranul de blocare: conversația cu adminul și poza cu fluturașul · [22.1] „Zile la rând” nu mai rămâne gol când redeschizi panoul · [22.0] turele vagoanelor din GPS: ieșirea celor care dorm lângă șine, turele Titan / București Noi, turele scrise la două depouri, capătul schimbului · [21.9] Dispozitiv nou cu legitimația: numele știut se caută în tot ce s-a citit de pe card, nu doar într-un rând · [21.8] Foi de parcurs: în zilele de parc de sărbătoare echipajul vine din turele trecute de colegi, nu din foaia lunară · [21.7] ecranul de blocare spune din ce zi poate fi scos numărul din aplicație · [21.6] Legitimații: câți colegi sunt neverificați și, la 5 / 10 / 15 zile după blocare, scoaterea lor odată (programul se mai ține 30 de zile) · [21.5] legitimația: data și ora de pe poză nu mai trec drept „alt număr pe card”, iar la card tocit se spune că numărul e găsit · [21.4] Mers live: autobuzele de Ilfov (IF…) nu mai apar pe liniile de tramvai · [21.3] repartizarea pe jumătate de lună (1–15 / 16–31): fără alarma „fără cod”, iar a doua foaie nu mai șterge zilele din prima · [21.2] Depou ↔ capăt: apare și Giurgiu – Faur (linia 23), după indicatori; scoasă Colentina – Piața Sf. Gheorghe · [21.1] linia 41 (București Noi): dimineața acces la Ghencea; Depou ↔ capăt: scoase traseele care nu există (Victoria – Pasaj Colentina și Piața Presei, Militari – Șura Mare, Colentina – Romprim, Alexandria – Cartier Giulești) · [21.0] Depou ↔ capăt: din detaliul unui capăt te întorci cu „‹ Înapoi la toate capetele”, mereu la vedere · [20.9] pagina Acasă pe tabletă: benzile de pe poză se citesc, cardurile late; culcată: poza în stânga, cardurile în dreapta; depourile pe două coloane · [20.8] pe tabletă: antetul cu poza întreagă, litere mai mari, ferestre mai late, panoul de admin pe tot ecranul; la „Depou ↔ capăt”, km lângă minute · [20.7] notificările se pot opri și rămân oprite: push, alertele dinainte de tură (și ultima alertă se poate scoate) și cea de seară · [20.6] două vagoane ieșite deodată nu-și mai schimbă turele (244 și 3897 pe linia 11); vagonul ajuns pe linie nu mai apare că vine din depou · [20.5] vagonul care intră în depou și iese iar pe aceeași linie își păstrează tura · [20.4] Mers live arată și tramvaiele care vin din depou: tura, vagonul, unde și când intră pe linie, dacă intră înaintea ta · [20.3] Foi de parcurs: lista restrânsă pe depouri, căutarea tramvaiului sus și mai mare · [20.2] raportul din depou la capăt, aranjat pe depouri; Dudești fără liniile 11 și 23 și fără acces la C.F.R. Progresul · [20.1] raportul din depou la capăt: același drum pe două linii apare o singură dată, ieșirile prinse târziu nu mai intră (Victoria → Banu Manta) · [20.0] sosirea la capăt se notează și când STB dă vagonul pe altă linie (121, accesul la Banu Manta) · [19.9] două vagoane ieșite pe dos din depou își iau turele după ordinea intrărilor (3886/3887) · vagonul intrat în depou nu mai apare pe linie în Mers live · [19.8] vagonul ieșit după-amiaza în locul altuia primește tura lui (327 pe 6/1) · [19.7] tramvaiele nu mai sar de pe un sens pe altul în Mers live (sensul se ia din mers); R apare mai repede, iar vagonul care se retrage nu mai dispare · [19.6] parc de sărbătoare: ziua copiată și alerta din telefon iau orele bune · [19.5] parc de sărbătoare: turul care circulă doar la alt depou nu mai ia orele de acolo · [19.4] parc de sărbătoare: în zilele puse de admin se iau orele de weekend · [19.3] din Depoul Victoria nu se iese direct la Aeroport Băneasa · [19.2] minutele din depou la capăt: fără capetele de la poartă și fără capete scrise greșit (Colentina → Pantelimon) · [19.1] Mers live: vagoanele la locul lor pe stații, numărul și tura pe un rând · [19.0] vagonul prins târziu de GPS: ora ieșirii se socotește înapoi de la primul capăt · [18.9] minutele din depou la capăt, fără drumurile imposibile; vecinii inversați se pun la rând · [18.8] vagoanele cu ora aproximativă se pun strict la rând între cele sigure (linia 41) · [18.7] capătul de aseară nu mai intră în foaia de azi (vagoane fără tură pe 41) · [18.6] turele la rând și pe depouri (linia 41); ora sigură are întâietate · [18.5] vagoanele prinse târziu de GPS își iau tura după rândul de pe linie · [18.4] turele inversate se îndreaptă după ordinea vagoanelor pe linie (401 cu 415) · [18.3] tura la vagoanele cu ieșirea notată greșit (208, 410, 3885, 4016) · [18.2] troleibuzele date de STB pe linii de tramvai nu mai iau turele tramvaielor · [18.1] Foi de parcurs: devierile de pe traseu (ora ieșirii, capătul unde ajunge, ora revenirii), de pe 23.12 · [18.0] Mers live: vagonul cu două aparate apare doar pe linia turei lui (411) · [17.9] tura de dimineață nu mai rămâne ocupată de o potrivire slabă (411) · [17.8] tura și la vagoanele ieșite târziu din depou, după locul schimbului (405) · [17.7] vagonul își ia tura de dimineață și când iese în altă ordine decât turele (411) · [17.6] Mers live: vagonul care iese din nou din depou după-amiaza își reia tura de dimineață; 417 rămâne pe linia lui · [17.5] Mers live: fără autobuze / troleibuze puse greșit pe tramvai (6811, 5240), 417 la locul lui · [17.4] „R” și la vagoanele cu două aparate GPS (411), ture mai sigure (405, 3865 / 3896) · [17.3] Mers live: „R” sub vagonul care se retrage la depou · [17.2] Mers live: tura fiecărui vagon (T23) sub număr · [17.1] Legitimația: căsuța „Nu ai legitimația scanată” cu buton pe prima pagină, permanentă; fereastra nu mai apare singură la intrare · [17.0] Tramvaiul 417 recunoscut după înmatriculare (B15466) · [16.99] Vagoanele recunoscute după GPS: tramvaiele trimise fără înmatriculare nu mai sunt sărite, numărul din tabelul flotei, scoasă o corectură veche (codul GPS 209 nu mai e 3847) · [16.98] Foi de parcurs: turele Titanului de pe 4, 7, 27 pot ieși iar și din Giurgiu, și din Dudești (doar linia 23 e numai din Giurgiu) · [16.97] Foi de parcurs: turele Titanului pe depouri după linie (23 din Giurgiu; 4, 7, 27 din Dudești) · [16.96] Foi de parcurs: schimbul și tura din programul omului din aplicație (nu mai apar „10154?, 11865?”); fără intrarea de aseară; tura care se termină în depou nu mai e dată unui tramvai care a mers mai departe pe linie · [16.95] Foi de parcurs: tramvaiele văzute abia pe linie (GPS oprit peste noapte) primesc ieșirea și tura; tura se verifică și după sfârșitul schimbului 1 · [16.94] Foi de parcurs: zilele se aleg din calendar, oricare (nu neapărat la rând), până la 7 · [16.93] Depou ↔ capăt: și retragerea (de la ultimul capăt până la intrarea în depou), cu medii pe ore și PDF · [16.92] Din depou la capăt: liniile cu capătul la poarta depoului (25 Militari, 32 Alexandria, 53 București Noi) au accesul ~1 min · [16.91] Foi de parcurs: omul schimbului 2 în căsuța lui (după orele din repartizare); sosirile pe linia tramvaiului (nu 10 în loc de 1) · [16.90] Foi de parcurs: linia greșită de la STB (1 ↔ 10, aceleași capete și șine) nu mai apare: linia sigură din TPBI, iar o linie fără ture la depoul tramvaiului iese din listă. [16.89] Foi de parcurs: turele se potrivesc după ordinea ieșirilor din depou (tramvaiele unui depou ies în ordinea turelor, cu cam același avans), nu doar după ora cea mai apropiată — pe toate liniile. [16.88] Foi de parcurs: tura depoului propriu are întâietate față de Titan / București Noi; se acceptă ieșiri până la 20 min după ora turei. [16.87] Foi de parcurs: tura se caută și printre turele Titanului (ies din Dudești / Giurgiu) și București Noi (ies din Victoria), după ora ieșirii din depou (de obicei înainte de tură); o tură = un tramvai. [16.86] Foi de parcurs: căutare după numărul de serviciu (zilele lui, tramvaiul de pe tura lui, PDF doar cu schimbul lui). [16.85] Poziția GPS a tramvaielor se citește la 30 de secunde (înainte la un minut); în PDF „13 min” nu se mai rupe pe două rânduri. [16.84] „Din depou la capăt” pe ore: media pe intervale (04–06, 06–10, 10–15, 15–19, 19–24) și oră cu oră, pe card, în detaliu și în PDF. [16.83] Foi de parcurs pe 1–6 zile, cu numerele de serviciu din repartizare (doar Admin); raport nou „Din depou la capăt” (media minutelor de la ieșirea din depou până la primul capăt). [16.82] Admin: swipe-ul stânga / dreapta merge și pe fila „Foi de parcurs” (nu o mai sare). [16.81] Foi de parcurs: ora de plecare sub ora de sosire; ziua despărțită pe schimburi (bandă pe fiecare schimb, linie unde preia schimbul 2). [16.80] Foi de parcurs: la capetele din fața porții depoului (Alexandria, Militari, București Noi), oprirea la capăt nu mai e luată drept intrare în depou. [16.79] Foi de parcurs: km corecți (doar drumul înainte, fără „tremuratul” GPS); o singură oprire la capăt, nu două. [16.78] Foi de parcurs: manevrele din depou (ieșit puțin și intrat iar, fără capăt de linie) nu mai apar pe foaie. [16.77] Foi de parcurs: sosirea și plecarea de la capăt se prind și când STB dă tramvaiul pe altă linie; fără ieșiri false din depou. [16.76] Foi de parcurs: filtrul de linie arată doar tramvaiele care au mers cu adevărat pe linie (câteva minute pe altă linie, date greșit de STB pe șine comune, nu mai contează); numărul tramvaiului ca la Mers live (nu codul aparatului GPS, ex. 64). [16.75] Foi de parcurs: filtre pe depou, linie și schimb (schimbul 1 / 2 după tura din indicatorii de ore), bifezi tramvaiele și „Generează PDF” — pentru fiecare tramvai, la ce oră a ajuns la capăt, capătul, plecarea, cât a stat, cursa (durată și km). [16.74] Panou Admin: filă separată „🛰 Foi de parcurs” (lista zilei pe depouri, foaia fiecărui tramvai, PDF); cardul din Statistici scos. [16.73] Panou → Statistici: „🛰 Foaie de parcurs GPS” pentru tramvaie — serverul citește o dată pe minut pozițiile și ține minte, pentru fiecare tramvai și zi, ieșirea / intrarea în depou, sosirea și plecarea de la capete (cu durata și km fiecărei curse), golurile de semnal și km totali; lista zilei pe depouri, foaia fiecărui tramvai și raport PDF. De acum înainte, păstrat 60 de zile. [16.72] Mers live: numărul dat de TPBI pentru fiecare tramvai (ex. B15466 = 417) e luat ca sigur, iar „vehiculul” fără înmatriculare cu același număr nu mai apare (nici ca „417?”). [16.71] Mers live: același tramvai nu mai apare de două ori pe linie (ex. 411 pe linia 1) — TPBI trimitea și un „vehicul” fără înmatriculare cu același număr; rămâne cel adevărat. [16.70] Panou → Repartiz.: totul pe depouri și autobaze, pe luna aleasă — un rând pentru fiecare (✓ urcată · 📥 primită, de urcat · ✕ lipsă), sus câte sunt urcate și „Amintește celor care lipsesc”; apeși pe rând și vezi ce a trimis colegul și foaia urcată; indicatorii / altceva primite stau separat, uneltele strânse jos. [16.69] Indicatori de ore mai simpli: alegi depoul / autobaza din carduri și ești direct în ea; vezi și schimbi turele în același loc (cu orele fiecărui schimb, la capăt / din garaj); data și anunțul se aleg la „Publică”. [16.68] Mai rapidă: aplicația instalată pornește pe loc din copia indicatorilor (fișierul nou vine în spate); fonturile nu mai opresc afișarea; ~50 KB de cod nefolosit scos; pozele din ghid în fișiere separate. [16.67] Pontaj: mai multe blocări (și def. tehnice) în aceeași zi — „➕ Încă o blocare”, minutele se adună singure; la program se pune doar ce trece de retragere. [16.66] Schimbul ales de om contează: numărul de pe foaie nu mai stă „în așteptare” când schimbul ales e altul decât pe foaie (cei care așteaptă așa intră singuri). [16.65] Acasă: cardul „Știri despre STB” scos. [16.64] Radio: posturile mari întâi (după audiență), + Nostalgia Radio, steluța mai ușor de nimerit, ținut apăsat → meniu. [16.63] Statistici: la „Pe ce linii ai fost” apar și orele pe fiecare linie (17 zile / 135h 40m). [16.62] Legitimații: numele citit greșit se corectează (la „Dispozitiv nou” și din fișă); scrisul cardului căutat mai bine; fără „alt număr” fals. [16.61] Chat: numele nu mai e cerut la fiecare intrare (se ia înapoi după numărul de serviciu; memoria plină nu mai oprește salvarea). [16.60] Legitimații: la „Nu e el” și „Altă poză” adminul îi poate scrie colegului (motive gata scrise); mesajul apare pe telefonul lui. [16.59] chat: fundal cu desene subțiri STB; iarna fulgi, om de zăpadă, brad, cadou, tramvai cu căciulă. [16.58] pozele de sezon: iarnă (decembrie–februarie) în antet și pe ecranul „Alege tipul vehiculului”; se schimbă singure după lună. [16.57] „telefon identic” (același model + aceeași rețea) al altui om, cu telefonul lui, nu mai e alertă la Rezolvă: rând gri ascuns; în fișă „seamănă · alt om”. [16.56] Rezolvă: adminul îi răspunde colegului „în așteptare” (doar pe telefonul lui); după aprobare discuția trece la Mesaje. [16.55] Colegi → Numere verificate cu repartizarea ține cont de legitimație: cei cu 🪪 nu mai apar la „nu apar pe foaie” cu propuneri de alt număr (au listă separată, scurtă) și nici la „programul altcuiva”; 🪪 / „fără 🪪” lângă numere la dubluri și la depou greșit. · [16.54] Antet: butonul 👥 (programul colegilor) nu mai cade pe rândul 2 când Admin are bulină — rândul se strânge singur (fără cuvântul „Depou”, apoi fără 📍). · [16.53] Depoul / autobaza din antet arată ca un buton (📍 … ▾) și apare și în meniul ⋯: „📍 Schimbă depoul / autobaza” (cu unde ești acum). Colegii mutați la altă autobază nu găseau de unde se schimbă. · [16.52] Indicatori autobuze: turele de pe foaie care în aplicație sunt la altă autobază nu mai sunt doar „Sărite” — se văd cu orele de acum și cele de pe foaie, iar adminul le mută cu „↪ Mută-le la …” (în listă apar ca „mutat de la …”). · [16.51] Cererea „număr folosit” trimisă la admin se uită după 7 zile: o cerere veche rămasă în browser (ex. Chrome deschis din Facebook) nu mai ascunde „Scanează legitimația” și nu mai arată caseta mare „Telefonul tău își șterge datele”. · [16.50] Ziua cu detașare se poate modifica: „Intrat în depou la”, suplimentarul și orele schimbate de mână (start / sosire) se păstrează la Salvează (înainte se pierdeau); „Modifică orele manual” pornește de la orele detașării. · [16.49] Telefon cu număr pus, dar neînregistrat pe el (date șterse, deschis din alt loc): la deschidere, la notificări și la salvare apare ecranul „Telefonul nu mai e recunoscut” cu legitimația / cererea, în loc de eroarea „Telefonul nu e înregistrat pe numărul ăsta”. · [16.48] Depoul Colentina, linia 5: accesul e la Aeroport Băneasa (schimbul 1 la toate turele, zi de lucru și weekend, și schimbul 2 la turele care ies din depou). · [16.47] În fereastra zilei, butoanele ‹ › trec la ziua de dinainte / de după fără să închizi fereastra (și peste lună; calendarul din spate trece la luna zilei). Dacă ai schimbat ceva fără să salvezi, aplicația întreabă dacă salvezi. · [16.46] Colegi → Unelte: caseta „⛔ Telefoane respinse” cu toate telefoanele respinse pe toate numerele (numărul, telefonul, când, de ce, cu cine a fost confundat, dacă e și blocat), filtre după motiv și „↺ Anulează respingerea” / „Fișa” pe fiecare rând. · [16.45] În fișa numărului, caseta „⛔ Telefoane respinse”: ce telefon a fost respins pe număr, când și de ce, cu „↺ Anulează respingerea”. Telefonul nu intră singur, doar poate încerca din nou (legitimația sau aprobarea adminului). · [16.44] Legitimația STB cu logo verde (numărul scris cu verde lângă nume) se citește: aplicația caută separat cerneala verde, fără banda albastră a cardului; și când litera din nume trece peste prima cifră. · [16.43] Legitimația tocită, murdară sau cu soare pe ea se recunoaște mai ușor drept card: ajung și bucăți din scrisul ei („DUCATOR”, „GENERALA”, „AUTOBUZ”, „TRAMVAI”…), nu doar „CARD DE IDENTITATE” întreg. · [16.42] Legitimația pozată foarte de aproape (numărul albastru lipit de logo, pe cardul vechi RATB) se citește: aplicația desparte numărul de logo și de banda colorată și îl citește singur. Sfatul de la cameră spune acum să se vadă tot cardul. · [16.41] Legitimația veche RATB (numărul albastru-deschis sub logo) se citește: aplicația caută separat cerneala albastră și o înnegrește, ca logoul mai închis să nu „acopere” numărul. · [16.40] „Număr deja folosit”: întâi „🪪 Scanează legitimația” (mare), apoi „📱 Vreau încă un dispozitiv” (cod sau legitimație); avertismentul „își șterge datele” e un rând mic, care se deschide la atingere; după intrarea cu legitimația omul află că telefonul vechi e încă pe număr și unde îl scoate. · (notele mai vechi: în istoria din GitHub)
 // [3.0]   // [3.0] repartizarea urcată desfăcută pe autobaze, amintire pe autobaze, fără rândul vechi Troleibuze; [2.9] blocarea definitivă prinde și telefonul (și cu alt număr); [2.8] autobuze: fără „Ultimele ture” deasupra formularului; [2.7] verificare completă: securitate worker, ștergerea după 6 luni, copii offline, N117 salvat corect, Înapoi; [2.6] „unde lucrează” după repartizare și zilele din ultimele 2 luni, nu după marcajul telefonului; [2.5] zilele de pe alte depouri se pot șterge (fișă + listă pentru toți); [2.4] liniile de noapte: 517 se arată N117 peste tot, PDF „Bucureștii Noi” recunoscut corect; [2.3] admin 2: coleg cu acces la tot panoul, cu codul lui, jurnal, cod nou / taie accesul; [2.2] indicatori: calendar propriu pentru „intră în vigoare”, avertizare fără dată; [2.1] două feluri de blocare (număr greșit / definitiv), banda se plimbă și pe iPhone cu „Reducere mișcare”; [2.0] „Scrie-i adminului” la număr folosit / blocat, rezolvare dintr-o apăsare, fără numărul de telefon; [1.9] banda: „Scrie-i adminului” la apăsare; [1.8] pozele trimise la admin: rezoluție întreagă, una câte una; [1.7] confidențialitatea: butonul jos în meniul 💾, pagina mereu proaspătă; [1.6] confidențialitate, scrie-i adminului, erori raportate; [1.5] Statistici: totalul sus, depourile, colegi noi jos; [1.4] admin: casete care se strâng la loc, banda în Mesaje; [1.3] ✕ pe foile de jos (Trimite la admin, Ora de pe indicator); [1.2] banda de avertizare, trimite foaia la admin, colegi noi, FB pe poză, Susține pe Acasă; [1.1] de aici crește la fiecare livrare; [1.0] numerotare resetată din nou la cererea ei (după 11.47); [2.0] prima resetare, după 19.14
 // [v5.4] tab Acasă, anunțuri care rămân pe ecran, săptămâna strânsă, cardul lunii
 // [v5.5] ștergerea de pe telefon se face pe depouri, bifate de om
@@ -24952,6 +25483,7 @@ function _handleBackButton(){
   if(document.getElementById('dep85')){ depotAlegeInchide(); return; }   // [8.7]
   if(document.getElementById('unde-setup') && UND && UND.antet){ undeInchide(); return; }   // [10.2]
   if(document.getElementById('indt-foaie')){ document.getElementById('indt-foaie').remove(); return; }   // [9.9]
+  if(document.getElementById('poz-ov')){ if(!pozaInchide()) try{ history.pushState({ overlay:'poz' }, '', location.href); }catch(e){} return; }   // [23.5]
   if(document.getElementById('indw-ov')){ if(INW && INW.pas === 2){ INW.pas = 1; _indwDeseneaza(); try{ history.pushState({ overlay:'indw' }, '', location.href); }catch(e){} } else indNouInchide(); return; }   // [9.9]
   // Prioritate: overlay cu z-index cel mai mare
   if(document.getElementById('agenda-overlay')){
@@ -24984,6 +25516,7 @@ window.addEventListener('popstate', function(){
   if(document.getElementById('dep85')){ depotAlegeInchide(); return; }   // [8.7]
   if(document.getElementById('unde-setup') && UND && UND.antet){ undeInchide(); return; }   // [10.2]
   if(document.getElementById('indt-foaie')){ document.getElementById('indt-foaie').remove(); return; }   // [9.9]
+  if(document.getElementById('poz-ov')){ if(!pozaInchide()) try{ history.pushState({ overlay:'poz' }, '', location.href); }catch(e){} return; }   // [23.5]
   if(document.getElementById('indw-ov')){ if(INW && INW.pas === 2){ INW.pas = 1; _indwDeseneaza(); try{ history.pushState({ overlay:'indw' }, '', location.href); }catch(e){} } else indNouInchide(); return; }   // [9.9]
   // [3.8] conversația cu adminul se închide cu „Înapoi”
   if(document.getElementById('nv-ecran')){ _nvInchide(); return; }   // [21.6] lista celor neverificați
@@ -25544,16 +26077,20 @@ async function stireAscunde(id){
 // ══════════════════════════════════════════════════════════════
 const _TESS_V = '5.1.1';
 const _TESS_BAZA = () => window.TESS_BAZA || 'https://cdn.jsdelivr.net/npm/';
-async function _legitCititor(){
-  if(window._legitW) return window._legitW;
-  if(!window.Tesseract){
-    await new Promise((ok, nu) => { const s = document.createElement('script'); s.src = `${_TESS_BAZA()}tesseract.js@${_TESS_V}/dist/tesseract.min.js`;
-      s.onload = ok; s.onerror = () => nu(new Error('Nu s-a putut încărca cititorul de legitimații. Verifică internetul.')); document.head.appendChild(s); });
-  }
-  window._legitW = await Tesseract.createWorker('eng', 1, {
+async function _tessIncarca(){   // [23.5] folosit și la indicatorii din poză
+  if(!window.Tesseract) await new Promise((ok, nu) => { const s = document.createElement('script'); s.src = `${_TESS_BAZA()}tesseract.js@${_TESS_V}/dist/tesseract.min.js`;
+    s.onload = ok; s.onerror = () => nu(new Error('Nu s-a putut încărca cititorul. Verifică internetul.')); document.head.appendChild(s); });
+}
+function _tessMuncitor(){
+  return Tesseract.createWorker('eng', 1, {
     workerPath: `${_TESS_BAZA()}tesseract.js@${_TESS_V}/dist/worker.min.js`,
     corePath: `${_TESS_BAZA()}tesseract.js-core@${_TESS_V}`,
     langPath: `${_TESS_BAZA()}@tesseract.js-data/eng@1.0.0/4.0.0_best_int` });
+}
+async function _legitCititor(){
+  if(window._legitW) return window._legitW;
+  await _tessIncarca();
+  window._legitW = await _tessMuncitor();
   return window._legitW;
 }
 function _legitImg(file){
