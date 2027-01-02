@@ -31,6 +31,7 @@ Regulile date de autor — se aplică peste tot (tramvai și autobuz, zi de lucr
    - oră diferită → schimbul 2 **iese din garaj / depou** (autobuz: `"g2": 1` pe tur; tramvai: `"d": true` la `s2`).
 4. Se verifică fiecare tur: duratele calculate din ore trebuie să dea exact coloanele „sch 1” / „sch 2” de pe foaie. Dacă nu se potrivesc, s-a citit greșit o cifră.
 5. „sâmbătă + duminică” scris pe foaie = aceleași ore la sâmbătă și duminică.
+6. Foaie doar cu duminică / sărbătoare (fără sâmbătă): liniile care aveau sâmbăta aceleași ore ca duminica se schimbă în amândouă zilele; cele care diferă rămân cum erau. Aplicația face asta singură (din 23.6) și arată un buton „Nu, lasă sâmbăta cum era”.
 
 ### Citirea din poză (în aplicație, din 23.5)
 Adminul poate încărca direct poza foii (Indicatori noi, editorul autobazei sau „📷 Citește poza” la fișierele primite). Codul: `PozInd` (găsește tabelele și citește căsuțele) și funcțiile `poza…` din `index.html`. Poza rămâne în telefon.
