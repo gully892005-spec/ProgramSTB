@@ -1385,6 +1385,7 @@ export default {
     }
     // [4.3] dacă rularea crapă la jumătate, rămâne scris de ce (îl vezi în „De rezolvat”)
     ctx.waitUntil(_tbPoate(env).catch(() => {}));   // [15.23] traseele troleibuzelor, o dată la 7 zile
+    ctx.waitUntil(tureLive(env).catch(() => {}));   // [23.8] turele se refac și când nu se uită nimeni la Mers live, ca ștampila să se pună la timp
     // [16.65] știrile nu mai apar în aplicație: nu le mai căutăm o dată pe oră (rândul de mai jos, oprit)
     // ctx.waitUntil(_stiriPoate(env).catch(() => {}));   // [16.2] știrile despre STB, o dată pe oră
     ctx.waitUntil(ruleaza(env, event && event.scheduledTime).catch(e => _fbPut(env, 'adminJetoane/_rulare', { la: Date.now(), crapat: String(e && e.message || e).slice(0, 200), erori: [] }).catch(() => {})));
@@ -6277,7 +6278,30 @@ function _gpsSchimburi(t){
     const p = u && u.cs != null && Array.isArray(u.s) && u.s.length ? _gpsHM(u.s[u.s.length - 1][2]) : null; if (p == null || !(ts > 1e9)) return false;
     const m = _gpsMin(ts); return m >= p - 40 && m <= p + 15 && (!u.cs || capAcelasi(u.cs, cap));
   }
-  function calc(db, ind, v, zi, acum, nr, parc) {
+  // [23.8] ȘTAMPILA (cerută de autor): turul recunoscut la ieșirea din depou rămâne al vagonului. Turele se refac la 4 minute, de la zero, iar pe 30.12 vagoanele
+  // 3838, 3893 și 3843 (linia 10) aveau turul dimineața și l-au pierdut până la prânz. Peste zi, pe linie, vagoanele se amestecă și nu se mai poate ghici.
+  // st: { înmatriculare: { d: de când are turul, l: când l-a avut ultima dată (minute), o: turul } }, ținut de la o refacere la alta.
+  // Corecturile trec înainte (dimineața turele se mai îndreaptă); ștampila ține doar locul unui tur care a dispărut, niciodată al unuia schimbat sau luat de altul.
+  function stampila(st, out, v, zi, m) {
+    for (const [pl, u] of Object.entries(out)) {
+      const q = st[pl], o = { ...u }; delete o.f;
+      st[pl] = { d: q && q.o && q.o.tdep === u.tdep && q.o.tur === u.tur ? q.d : m, l: m, o };
+    }
+    const luate = new Set(Object.values(out).map(u => u.tdep + '|' + u.tur)), per = { '1': '10', '10': '1' };   // 1 și 10: aceleași capete, STB le încurcă
+    for (const [pl, q] of Object.entries(st).sort((a, b) => b[1].l - a[1].l)) {
+      const o = q.o, S = o && o.s; if (out[pl] || !v || !v[pl] || !Array.isArray(S) || !S.length || luate.has(o.tdep + '|' + o.tur)) continue;
+      const i = _gpsHM(S[0][1]), p = _gpsHM(S[S.length - 1][2]); if (i == null || p == null || m > p + 75) continue;
+      if (q.l - q.d < 60 || q.l - i < 120) continue;                                 // ștampila e fermă după o oră cu același tur și două ore de la ora lui
+      const t = _gpsTram(pl, v[pl], zi); if (!t.peLinie) continue;                   // e în depou
+      const c = t.E.filter(e => e[0] === 'C').pop(); if (!c || (String(c[4]) !== o.lin && per[o.lin] !== String(c[4]))) continue;   // merge acum pe altă linie
+      // a stat în depou peste o oră de când a avut turul: a ieșit pentru altceva
+      const k = t.E.map(e => e[0]).lastIndexOf('I'), R = k > 0 ? t.E.slice(0, k).filter(e => e[0] === 'R').pop() : null;
+      if (R && _gpsMin(t.E[k][1]) > q.l && t.E[k][1] - R[1] > 3600) continue;
+      out[pl] = { ...o, st: 1 }; luate.add(o.tdep + '|' + o.tur);
+      if (gata(o, c[2], c[3])) out[pl].f = 1;
+    }
+  }
+  function calc(db, ind, v, zi, acum, nr, parc, st) {
     PARC = parc || {};   // [19.4]
     DB = {}; for (const d of _TMP_DEP) if (db[d]) DB[d] = JSON.parse(JSON.stringify(db[d]));
     const incl = new Set(Array.isArray(db._indInclus) ? db._indInclus : []);
@@ -6305,6 +6329,7 @@ function _gpsSchimburi(t){
       out[pl].cs = U.c || '';   // [19.7] capătul unde se încheie tura
       if (c && gata(out[pl], c[2], c[3])) out[pl].f = 1;
     }
+    if (st) stampila(st, out, v, zi, m);   // [23.8]
     GPS.D = {}; GPS._al = {}; GPS._tzm = {};
     return out;
   }
@@ -6324,8 +6349,10 @@ async function _tureDbIa() {   // db.json, ținut 30 de minute; doar depourile d
 async function _tureRefa(env, zi) {
   const [db, ind, v, fl] = await Promise.all([_tureDbIa(), indicatoriPublic(env), getJSON(urlBroadcast(env, `gps/zi/${zi}.json`)), _gpsFlota()]);
   if (ind.status !== 200 || !('parc' in ind.corp)) throw new Error('indicatori ' + ind.status);   // fără ei am potrivi cu ore vechi
+  // [23.8] ștampilele de la refacerea trecută (a oricărui server); dacă nu se pot citi, cele din memorie
+  const inainte = await getJSON(urlBroadcast(env, 'gps/ture.json')).catch(() => _tureMem.r), st = inainte && inainte.zi === zi && inainte.st || {};
   const la = Date.now();
-  const r = { zi, la, v: TURE_GPS.calc(db, ind.corp.aprobate, _gpsFaraTrol(v, _gpsFl.tb), zi, la / 1000, (pl, h) => fl.get(pl) || h.tl || h.t || '', (ind.corp.parc || {}).z) };
+  const r = { zi, la, st, v: TURE_GPS.calc(db, ind.corp.aprobate, _gpsFaraTrol(v, _gpsFl.tb), zi, la / 1000, (pl, h) => fl.get(pl) || h.tl || h.t || '', (ind.corp.parc || {}).z, st) };
   await _fbPut(env, 'gps/ture', r).catch(() => {});
   return r;
 }
