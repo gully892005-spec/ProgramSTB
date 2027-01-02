@@ -5815,6 +5815,7 @@ function _gpsFaraIesire(E, h, zi){
   const t0 = g ? (azi ? g[1] : g[2]) : (vazut && vazut <= E[p0][1] ? vazut : E[p0][1]);
   return [['I', t0, h.d || '', 1, null]].concat(azi || !g ? E : E.slice(1));   // golul de peste noapte iese; cele din timpul zilei rămân · [18.3] fără gol, primul rând e chiar sosirea: rămâne (410 pe 23.12)
 }
+const _gpsLinStraina = (dep, l) => String(l) === '32' && !!dep && dep !== '_' && dep !== 'alexandria';
 function _gpsTram(pl, x, zi){   // [16.83] + ziua (pentru turele și repartizarea zilei)
   const h = (x && x.h) || {}, E0 = _gpsFaraIesire(Object.values((x && x.e) || {}).filter(Array.isArray).sort((a, b) => a[1] - b[1] || (b[0] === 'I') - (a[0] === 'I')), h, zi || GPS.zi);   // [18.3] la aceeași secundă, întâi ieșirea, apoi capătul
   const M = _gpsManevre(E0), E = _gpsBucle(M.E);   // [16.78] fără manevrele din depou · [16.79] o singură oprire la capăt
@@ -5822,17 +5823,17 @@ function _gpsTram(pl, x, zi){   // [16.83] + ziua (pentru turele și repartizare
   const ult = E.length ? E[E.length - 1] : null;
   // [16.76] liniile tramvaiului: doar cele pe care a stat cu adevărat (≥ 60 min, sau ≥ 15 min și un sfert din zi);
   // câteva minute pe altă linie vin din datele STB (linie greșită pe șine comune) și nu contează
-  const lnM = Object.entries(h.ln || {}).map(([l, m]) => [String(l).replace(/^l/, ''), Number(m) || 0]).sort((a, b) => b[1] - a[1]);
+  const dep0 = h.d || (ies[0] && ies[0][2]) || '';
+  const lnM = Object.entries(h.ln || {}).map(([l, m]) => [String(l).replace(/^l/, ''), Number(m) || 0]).filter(x => !_gpsLinStraina(dep0, x[0])).sort((a, b) => b[1] - a[1]);   // [23.7]
   const lnTot = lnM.reduce((s, x) => s + x[1], 0);
   let ln = lnM.filter(([, m]) => m >= 60 || (m >= 15 && m >= lnTot * 0.25)).map(x => x[0]);
   if(!ln.length && lnM.length) ln = [lnM[0][0]];
-  if(!ln.length) cap.forEach(c => { if(c[4] && !ln.includes(String(c[4]))) ln.push(String(c[4])); });
+  if(!ln.length) cap.forEach(c => { if(c[4] && !ln.includes(String(c[4])) && !_gpsLinStraina(dep0, c[4])) ln.push(String(c[4])); });
   // [16.90] liniile 1 și 10 au aceleași capete și ~80% aceleași șine, iar STB dă uneori linia greșită:
   // (a) unde serverul știe linia sigură (cursa din TPBI, ≥ 60 min în ziua asta), o linie fără minute sigure iese din listă;
   // (b) o linie pe care depoul tramvaiului nu are nicio tură (ex. Giurgiu pe 10) iese din listă — dacă rămâne alta
   const lt = h.lt && typeof h.lt === 'object' ? h.lt : null, ltTot = lt ? Object.values(lt).reduce((s, m) => s + (Number(m) || 0), 0) : 0;
   if(ln.length > 1 && ltTot >= 60){ const f = ln.filter(l => (Number(lt['l' + l]) || 0) >= 5); if(f.length) ln = f; }
-  const dep0 = h.d || (ies[0] && ies[0][2]) || '';
   if(ln.length > 1 && dep0 && dep0 !== '_'){
     const surse = (typeof _GPS_DEP_SURSA === 'object' && _GPS_DEP_SURSA[dep0]) || [dep0], are = new Set(_gpsTureZi(zi || GPS.zi).filter(x => surse.includes(x.dep) && _gpsTuraDin(dep0, x.dep, x.lin)).map(x => x.lin));   // [16.97]
     if(are.size){ const f = ln.filter(l => are.has(l)); if(f.length) ln = f; }
